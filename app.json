@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "BERZERK",
+    "slug": "berzerk",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#090A0D"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#090A0D"
+      }
+    }
+  }
+}

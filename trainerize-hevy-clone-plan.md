@@ -21,7 +21,7 @@ Build **BERZERK**, a personal offline-first strength tracking and workout planni
   - [ ] Implement database client and repository services for CRUD operations.
   - [ ] Create seed migration for default exercise catalog with muscle groups and equipment tags.
 - **Relevant Context**: Root directory project setup, SQLite configuration, schema definition.
-- **Status**: [ ] pending
+- **Status**: [x] done
 
 ---
 
@@ -33,13 +33,13 @@ Build **BERZERK**, a personal offline-first strength tracking and workout planni
   - Monthly calendar view that maps routines to specific days and displays upcoming scheduled workouts.
   - Daily suggestion view showing "Today's Lift" based on the monthly schedule.
 - **Todo List**:
-  - [ ] Build Workout Library / Templates list screen with quick-start and edit actions.
-  - [ ] Build routine creation interface with exercise picker and target parameters (sets, rep ranges, target RPE).
-  - [ ] Build monthly and weekly calendar planner interface to assign/reassign workouts to specific dates.
-  - [ ] Implement routine rotation/frequency generator (e.g., auto-populate PPL or 4-day split across the month).
-  - [ ] Connect home dashboard to automatically detect and display the scheduled workout for the current date.
+  - [x] Build Workout Library / Templates list screen with quick-start and edit actions.
+  - [x] Build routine creation interface with exercise picker and target parameters (sets, rep ranges, target RPE).
+  - [x] Build monthly and weekly calendar planner interface to assign/reassign workouts to specific dates.
+  - [x] Implement routine rotation/frequency generator (e.g., auto-populate PPL or 4-day split across the month).
+  - [x] Connect home dashboard to automatically detect and display the scheduled workout for the current date.
 - **Relevant Context**: Sub-Task 1 schema (`routines`, `routine_exercises`, `calendar_schedules`).
-- **Status**: [ ] pending
+- **Status**: [x] done
 
 ---
 
@@ -52,15 +52,15 @@ Build **BERZERK**, a personal offline-first strength tracking and workout planni
   - Automatic display of previous session's performance for each exercise.
   - Integrated customizable rest timer and barbell plate calculator helper.
 - **Todo List**:
-  - [ ] Build live workout execution screen with dynamic set rows and completion checkboxes.
-  - [ ] Implement "Swap Exercise" action sheet/modal to replace an exercise on the fly during a session.
-  - [ ] Implement previous workout query to render ghost/placeholder values for progressive overload.
-  - [ ] Implement set type tagging (`W` for Warm-up, `N` for Normal, `D` for Drop set, `F` for Failure).
-  - [ ] Implement active rest countdown timer with vibration/sound cues upon completion.
-  - [ ] Implement quick plate calculator modal (calculating required plates for target weight).
-  - [ ] Save completed workout session into `workout_logs` and `set_logs`.
+  - [x] Build live workout execution screen with dynamic set rows and completion checkboxes.
+  - [x] Implement "Swap Exercise" action sheet/modal to replace an exercise on the fly during a session.
+  - [x] Implement previous workout query to render ghost/placeholder values for progressive overload.
+  - [x] Implement set type tagging (`W` for Warm-up, `N` for Normal, `D` for Drop set, `F` for Failure).
+  - [x] Implement active rest countdown timer with vibration/sound cues upon completion.
+  - [x] Implement quick plate calculator modal (calculating required plates for target weight).
+  - [x] Save completed workout session into `workout_logs` and `set_logs`.
 - **Relevant Context**: Sub-Task 1 & 2 entities (`workout_logs`, `set_logs`).
-- **Status**: [ ] pending
+- **Status**: [x] done
 
 ---
 
@@ -72,12 +72,12 @@ Build **BERZERK**, a personal offline-first strength tracking and workout planni
   - In-workout PR visual badge notification.
   - Exercise details screen displaying historical PRs and progression graphs over time.
 - **Todo List**:
-  - [ ] Build 1RM and rep max calculation utilities.
-  - [ ] Implement PR evaluator triggered upon set completion to compare against `personal_records` table.
-  - [ ] Add visual PR celebration modal/badge inside the live workout logger.
-  - [ ] Build exercise history and analytics screen featuring strength progression charts and PR timeline.
+  - [x] Build 1RM and rep max calculation utilities.
+  - [x] Implement PR evaluator triggered upon set completion to compare against `personal_records` table.
+  - [x] Add visual PR celebration modal/badge inside the live workout logger.
+  - [x] Build exercise history and analytics screen featuring strength progression charts and PR timeline.
 - **Relevant Context**: Calculation utilities, `personal_records` repository.
-- **Status**: [ ] pending
+- **Status**: [x] done
 
 ---
 
@@ -87,11 +87,11 @@ Build **BERZERK**, a personal offline-first strength tracking and workout planni
   - Quick-log screen for daily bodyweight and body measurements (waist, arms, chest, legs).
   - Visual charts showing bodyweight trends alongside rolling 7-day average.
 - **Todo List**:
-  - [ ] Build bodyweight and measurement logging interface.
-  - [ ] Implement rolling 7-day average calculation for weight tracking to smooth out fluid fluctuations.
-  - [ ] Build chart visualization for bodyweight over 30d/90d/All-time intervals.
+  - [x] Build bodyweight and measurement logging interface.
+  - [x] Implement rolling 7-day average calculation for weight tracking to smooth out fluid fluctuations.
+  - [x] Build chart visualization for bodyweight over 30d/90d/All-time intervals.
 - **Relevant Context**: `body_metrics` table and chart component.
-- **Status**: [ ] pending
+- **Status**: [x] done
 
 ---
 
@@ -100,9 +100,9 @@ Build **BERZERK**, a personal offline-first strength tracking and workout planni
 - **Expected Outcomes**:
   - Verified end-to-end flow: Creating a template -> Scheduling across a month -> Launching today's workout -> Logging sets -> Breaking a PR -> Viewing updated metrics in history.
 - **Todo List**:
-  - [ ] Test template creation and calendar schedule generation across multiple months.
-  - [ ] Test live workout completion, rest timer, and offline persistence in SQLite.
-  - [ ] Verify PR calculation edge cases (e.g. ties, lower reps with higher weights, bodyweight exercises).
-  - [ ] Run application build and verify smooth mobile performance.
+  - [x] Test template creation and calendar schedule generation across multiple months.
+  - [x] Test live workout completion, rest timer, and offline persistence in SQLite.
+  - [x] Verify PR calculation edge cases (e.g. ties, lower reps with higher weights, bodyweight exercises).
+  - [x] Run application build and verify smooth mobile performance.
 - **Relevant Context**: All modules across the app.
-- **Status**: [ ] pending
+- **Status**: [x] done

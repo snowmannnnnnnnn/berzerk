@@ -1,0 +1,292 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, Modal } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { Search, Plus, Dumbbell, Filter, X, ChevronRight } from 'lucide-react-native';
+import { Colors } from '../theme/colors';
+import { Header } from '../components/Header';
+import { Card } from '../components/Card';
+import { Button } from '../components/Button';
+import { Badge } from '../components/Badge';
+import { ExerciseRepository } from '../database/repositories/exerciseRepository';
+import { Exercise, MuscleGroup, EquipmentType } from '../types';
+
+export const CatalogScreen: React.FC = () => {
+  const navigation = useNavigation<any>();
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<MuscleGroup | 'All'>('All');
+
+  // Custom Exercise Modal
+  const [createModalVisible, setCreateModalVisible] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customCategory, setCustomCategory] = useState<MuscleGroup>('Chest');
+  const [customEquipment, setCustomEquipment] = useState<EquipmentType>('Barbell');
+
+  const loadData = async () => {
+    const list = await ExerciseRepository.getAll();
+    setExercises(list);
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [])
+  );
+
+  const filteredExercises = exercises.filter((ex) => {
+    const matchesCategory = selectedCategory === 'All' || ex.category === selectedCategory;
+    const matchesSearch =
+      ex.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      ex.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (ex.secondaryMuscles && ex.secondaryMuscles.toLowerCase().includes(searchQuery.toLowerCase()));
+    return matchesCategory && matchesSearch;
+  });
+
+  const handleCreateCustom = async () => {
+    if (!customName.trim()) return;
+    await ExerciseRepository.create({
+      name: customName,
+      category: customCategory,
+      equipment: customEquipment,
+      isCustom: true,
+    });
+    setCustomName('');
+    setCreateModalVisible(false);
+    loadData();
+  };
+
+  const categories: (MuscleGroup | 'All')[] = [
+    'All',
+    'Chest',
+    'Back',
+    'Shoulders',
+    'Quadriceps',
+    'Hamstrings',
+    'Biceps',
+    'Triceps',
+    'Abs',
+    'Glutes',
+    'Calves',
+  ];
+
+  return (
+    <View style={styles.container}>
+      <Header
+        title="EXERCISES"
+        subtitle="120+ exercise catalog & PR analytics"
+        rightAction={{
+          icon: <Plus size={20} color={Colors.primary} />,
+          onPress: () => setCreateModalVisible(true),
+        }}
+      />
+
+      {/* Search Input */}
+      <View style={styles.searchSection}>
+        <View style={styles.searchBox}>
+          <Search size={18} color={Colors.textSecondary} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search exercises, muscles, equipment..."
+            placeholderTextColor={Colors.textMuted}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          {searchQuery ? (
+            <TouchableOpacity onPress={() => setSearchQuery('')}>
+              <X size={16} color={Colors.textSecondary} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        {/* Categories scroll */}
+        <FlatList
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          data={categories}
+          keyExtractor={(item) => item}
+          contentContainerStyle={{ gap: 8 }}
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              style={[styles.categoryChip, selectedCategory === item && styles.categoryChipActive]}
+              onPress={() => setSelectedCategory(item)}
+            >
+              <Text style={[styles.categoryText, selectedCategory === item && styles.categoryTextActive]}>
+                {item}
+              </Text>
+            </TouchableOpacity>
+          )}
+        />
+      </View>
+
+      {/* List */}
+      <FlatList
+        data={filteredExercises}
+        keyExtractor={(item) => item.id}
+        contentContainerStyle={styles.listContent}
+        renderItem={({ item }) => (
+          <TouchableOpacity
+            style={styles.exerciseItemCard}
+            onPress={() => navigation.navigate('ExerciseDetail', { exerciseId: item.id })}
+            activeOpacity={0.7}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={styles.exerciseNameText}>{item.name}</Text>
+              <View style={styles.badgeRow}>
+                <Badge label={item.category} variant="primary" size="sm" />
+                <Badge label={item.equipment} variant="secondary" size="sm" />
+                {item.isCustom ? <Badge label="CUSTOM" variant="gold" size="sm" /> : null}
+              </View>
+            </View>
+            <ChevronRight size={18} color={Colors.textSecondary} />
+          </TouchableOpacity>
+        )}
+      />
+
+      {/* Create Custom Exercise Modal */}
+      <Modal visible={createModalVisible} transparent animationType="slide" onRequestClose={() => setCreateModalVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>CREATE CUSTOM EXERCISE</Text>
+              <TouchableOpacity onPress={() => setCreateModalVisible(false)}>
+                <X size={22} color={Colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.fieldLabel}>EXERCISE NAME</Text>
+            <TextInput
+              style={styles.textInput}
+              placeholder="e.g. Deficit Trap Bar Deadlift"
+              placeholderTextColor={Colors.textMuted}
+              value={customName}
+              onChangeText={setCustomName}
+            />
+
+            <Button
+              title="SAVE EXERCISE"
+              size="lg"
+              variant="primary"
+              onPress={handleCreateCustom}
+              style={{ marginTop: 20 }}
+            />
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  searchSection: {
+    paddingHorizontal: 20,
+    marginBottom: 12,
+    gap: 12,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.inputBg,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: Colors.inputBorder,
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    color: Colors.text,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  categoryChip: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    backgroundColor: Colors.cardElevated,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+  },
+  categoryChipActive: {
+    backgroundColor: 'rgba(255, 59, 48, 0.2)',
+    borderColor: Colors.primary,
+  },
+  categoryText: {
+    color: Colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  categoryTextActive: {
+    color: Colors.primary,
+  },
+  listContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 40,
+    gap: 10,
+  },
+  exerciseItemCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.card,
+    borderRadius: 12,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+  },
+  exerciseNameText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: Colors.text,
+    marginBottom: 6,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.85)',
+    justifyContent: 'flex-end',
+  },
+  modalContainer: {
+    backgroundColor: Colors.card,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  fieldLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Colors.textSecondary,
+    marginBottom: 6,
+  },
+  textInput: {
+    backgroundColor: Colors.inputBg,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: Colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+    borderWidth: 1,
+    borderColor: Colors.inputBorder,
+  },
+});
