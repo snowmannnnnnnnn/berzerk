@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getDB, WEB_STORAGE_KEYS } from '../db';
 import { WorkoutLog, SetLog } from '../../types';
+import { toLocalDateString } from '../../utils/dateUtils';
 
 export const WorkoutLogRepository = {
   getAll: async (): Promise<WorkoutLog[]> => {
@@ -40,6 +41,19 @@ export const WorkoutLogRepository = {
   getById: async (id: string): Promise<WorkoutLog | null> => {
     const all = await WorkoutLogRepository.getAll();
     return all.find((l) => l.id === id) || null;
+  },
+
+  getLogsBetween: async (startDateStr: string, endDateStr: string): Promise<WorkoutLog[]> => {
+    const all = await WorkoutLogRepository.getAll();
+    return all.filter((log) => {
+      const localDay = toLocalDateString(new Date(log.startTime));
+      return localDay >= startDateStr && localDay <= endDateStr;
+    });
+  },
+
+  getLogsForDate: async (dateStr: string): Promise<WorkoutLog[]> => {
+    const all = await WorkoutLogRepository.getAll();
+    return all.filter((log) => toLocalDateString(new Date(log.startTime)) === dateStr);
   },
 
   save: async (
@@ -136,7 +150,6 @@ export const WorkoutLogRepository = {
     const db = getDB();
     if (!db) return [];
 
-    // Find the latest workout that had completed sets for this exercise
     const latestWorkout = db.getFirstSync<{ workoutLogId: string }>(
       `SELECT s.workoutLogId FROM set_logs s
        JOIN workout_logs w ON s.workoutLogId = w.id
@@ -153,14 +166,16 @@ export const WorkoutLogRepository = {
     );
   },
 
-  getExerciseHistory: async (exerciseId: string): Promise<{ date: string; maxWeight: number; estimated1RM: number; totalVolume: number }[]> => {
+  getExerciseHistory: async (
+    exerciseId: string
+  ): Promise<{ date: string; maxWeight: number; estimated1RM: number; totalVolume: number }[]> => {
     const all = await WorkoutLogRepository.getAll();
     const historyMap = new Map<string, { date: string; maxWeight: number; estimated1RM: number; totalVolume: number }>();
 
     for (const log of all) {
       const matchingSets = (log.sets || []).filter((s) => s.exerciseId === exerciseId && s.isCompleted);
       if (matchingSets.length > 0) {
-        const dateStr = log.startTime.split('T')[0];
+        const dateStr = toLocalDateString(new Date(log.startTime));
         let maxWeight = 0;
         let max1RM = 0;
         let volume = 0;

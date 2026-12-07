@@ -1,22 +1,27 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getDB, WEB_STORAGE_KEYS } from '../db';
-import { Routine, RoutineExercise, Exercise } from '../../types';
+import { Routine, RoutineExercise, RoutineSet, SetType } from '../../types';
 import { ExerciseRepository } from './exerciseRepository';
+import { Colors } from '../../theme/colors';
 
 export const RoutineRepository = {
-  getAll: async (): Promise<Routine[]> => {
+  getAll: async (includeArchived = false): Promise<Routine[]> => {
+    const exercises = await ExerciseRepository.getAll();
+    const exMap = new Map(exercises.map((e) => [e.id, e]));
+
     if (Platform.OS === 'web') {
       const json = await AsyncStorage.getItem(WEB_STORAGE_KEYS.ROUTINES);
       const routines: Routine[] = json ? JSON.parse(json) : [];
-      const exercises = await ExerciseRepository.getAll();
-      const exMap = new Map(exercises.map((e) => [e.id, e]));
+      const filtered = includeArchived ? routines : routines.filter((r) => !r.isArchived);
 
-      return routines.map((r) => ({
+      return filtered.map((r) => ({
         ...r,
+        isArchived: Boolean(r.isArchived),
         exercises: (r.exercises || []).map((re) => ({
           ...re,
           exercise: exMap.get(re.exerciseId),
+          sets: (re.sets || []).slice().sort((a, b) => a.setNumber - b.setNumber),
         })),
       }));
     }
@@ -24,60 +29,99 @@ export const RoutineRepository = {
     const db = getDB();
     if (!db) return [];
 
-    const routines = db.getAllSync<Routine>(`SELECT * FROM routines ORDER BY createdAt DESC;`);
-    const allExercises = await ExerciseRepository.getAll();
-    const exMap = new Map(allExercises.map((e) => [e.id, e]));
+    const routines = db.getAllSync<Routine>(
+      includeArchived
+        ? `SELECT * FROM routines ORDER BY createdAt DESC;`
+        : `SELECT * FROM routines WHERE COALESCE(isArchived, 0) = 0 ORDER BY createdAt DESC;`
+    );
 
     return routines.map((r) => {
       const rawExercises = db.getAllSync<RoutineExercise>(
         `SELECT * FROM routine_exercises WHERE routineId = ? ORDER BY orderIndex ASC;`,
         [r.id]
       );
-      const populatedExercises = rawExercises.map((re) => ({
-        ...re,
-        exercise: exMap.get(re.exerciseId),
-      }));
+      const populatedExercises = rawExercises.map((re) => {
+        const sets = db.getAllSync<RoutineSet>(
+          `SELECT * FROM routine_sets WHERE routineExerciseId = ? ORDER BY setNumber ASC;`,
+          [re.id]
+        );
+        return {
+          ...re,
+          exercise: exMap.get(re.exerciseId),
+          sets,
+        };
+      });
       return {
         ...r,
+        isArchived: Boolean(r.isArchived),
         exercises: populatedExercises,
       };
     });
   },
 
   getById: async (id: string): Promise<Routine | null> => {
-    const all = await RoutineRepository.getAll();
+    const all = await RoutineRepository.getAll(true);
     return all.find((r) => r.id === id) || null;
   },
 
   save: async (
     routine: Omit<Routine, 'id' | 'createdAt' | 'updatedAt' | 'exercises'> & {
       id?: string;
-      exercises: Omit<RoutineExercise, 'id' | 'routineId'>[];
+      exercises: (Omit<RoutineExercise, 'id' | 'routineId' | 'sets'> & {
+        sets?: Omit<RoutineSet, 'id' | 'routineExerciseId'>[];
+      })[];
     }
   ): Promise<Routine> => {
     const now = new Date().toISOString();
     const id = routine.id || `routine_${Date.now()}`;
+    const existing = routine.id ? await RoutineRepository.getById(routine.id) : null;
+
+    const populatedExercises: RoutineExercise[] = routine.exercises.map((e, index) => {
+      const reId = `re_${id}_${index}_${Date.now()}`;
+      const sets: RoutineSet[] =
+        e.sets && e.sets.length > 0
+          ? e.sets.map((s, sIdx) => ({
+              ...s,
+              id: `rset_${reId}_${sIdx + 1}`,
+              routineExerciseId: reId,
+              setNumber: sIdx + 1,
+            }))
+          : Array.from({ length: Math.max(1, e.targetSets || 3) }, (_, sIdx) => ({
+              id: `rset_${reId}_${sIdx + 1}`,
+              routineExerciseId: reId,
+              setNumber: sIdx + 1,
+              setType: 'N' as SetType,
+              repsMin: e.targetRepsMin || 8,
+              repsMax: e.targetRepsMax || 12,
+            }));
+
+      return {
+        ...e,
+        id: reId,
+        routineId: id,
+        orderIndex: index,
+        sets,
+      };
+    });
 
     const populatedRoutine: Routine = {
       id,
+      planId: routine.planId ?? existing?.planId,
+      isArchived: routine.isArchived ?? existing?.isArchived ?? false,
       name: routine.name,
       description: routine.description,
-      colorHex: routine.colorHex || '#FF3B30',
-      targetSplit: routine.targetSplit || 'Full Body',
-      createdAt: now,
+      colorHex: routine.colorHex || existing?.colorHex || Colors.primary,
+      targetSplit: routine.targetSplit || existing?.targetSplit || 'Full Body',
+      createdAt: existing?.createdAt || now,
       updatedAt: now,
-      exercises: routine.exercises.map((e, index) => ({
-        ...e,
-        id: `re_${id}_${index}_${Date.now()}`,
-        routineId: id,
-      })),
+      exercises: populatedExercises,
     };
 
     if (Platform.OS === 'web') {
-      const all = await RoutineRepository.getAll();
+      const all = await RoutineRepository.getAll(true);
       const existingIdx = all.findIndex((r) => r.id === id);
       if (existingIdx >= 0) {
-        all[existingIdx] = { ...populatedRoutine, createdAt: all[existingIdx].createdAt };
+        all[existingIdx] = populatedRoutine;
       } else {
         all.unshift(populatedRoutine);
       }
@@ -89,25 +133,27 @@ export const RoutineRepository = {
     if (db) {
       db.withTransactionSync(() => {
         db.runSync(
-          `INSERT OR REPLACE INTO routines (id, name, description, colorHex, targetSplit, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?);`,
+          `INSERT OR REPLACE INTO routines (id, planId, isArchived, name, description, colorHex, targetSplit, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
           [
             populatedRoutine.id,
+            populatedRoutine.planId || null,
+            populatedRoutine.isArchived ? 1 : 0,
             populatedRoutine.name,
             populatedRoutine.description || null,
-            populatedRoutine.colorHex || '#FF3B30',
+            populatedRoutine.colorHex || Colors.primary,
             populatedRoutine.targetSplit || 'Full Body',
-            now,
-            now,
+            populatedRoutine.createdAt,
+            populatedRoutine.updatedAt,
           ]
         );
 
         db.runSync(`DELETE FROM routine_exercises WHERE routineId = ?;`, [id]);
 
-        populatedRoutine.exercises?.forEach((ex, idx) => {
+        populatedExercises.forEach((ex, idx) => {
           db.runSync(
-            `INSERT INTO routine_exercises (id, routineId, exerciseId, orderIndex, targetSets, targetRepsMin, targetRepsMax, targetRpe, restSeconds, notes)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+            `INSERT INTO routine_exercises (id, routineId, exerciseId, orderIndex, targetSets, targetRepsMin, targetRepsMax, targetRpe, restSeconds, model, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
             [
               ex.id,
               id,
@@ -118,9 +164,18 @@ export const RoutineRepository = {
               ex.targetRepsMax,
               ex.targetRpe || null,
               ex.restSeconds || 90,
+              ex.model || null,
               ex.notes || null,
             ]
           );
+
+          (ex.sets || []).forEach((s) => {
+            db.runSync(
+              `INSERT INTO routine_sets (id, routineExerciseId, setNumber, setType, repsMin, repsMax, weightKg)
+               VALUES (?, ?, ?, ?, ?, ?, ?);`,
+              [s.id, ex.id, s.setNumber, s.setType, s.repsMin, s.repsMax, s.weightKg ?? null]
+            );
+          });
         });
       });
     }
@@ -128,9 +183,81 @@ export const RoutineRepository = {
     return populatedRoutine;
   },
 
+  updateRestSeconds: async (routineExerciseId: string, restSeconds: number): Promise<void> => {
+    const clean = Math.max(10, Math.round(restSeconds));
+    if (Platform.OS === 'web') {
+      const json = await AsyncStorage.getItem(WEB_STORAGE_KEYS.ROUTINES);
+      const routines: Routine[] = json ? JSON.parse(json) : [];
+      let changed = false;
+      for (const r of routines) {
+        for (const re of r.exercises || []) {
+          if (re.id === routineExerciseId) {
+            re.restSeconds = clean;
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        await AsyncStorage.setItem(WEB_STORAGE_KEYS.ROUTINES, JSON.stringify(routines));
+      }
+      return;
+    }
+
+    const db = getDB();
+    if (db) {
+      db.runSync(`UPDATE routine_exercises SET restSeconds = ? WHERE id = ?;`, [clean, routineExerciseId]);
+    }
+  },
+
+  saveSessionAsRoutine: async (
+    routineId: string,
+    sessionExercises: Array<{
+      exerciseId: string;
+      restSeconds: number;
+      model?: string;
+      notes?: string;
+      sets: Array<{ setType: SetType; repsMin: number; repsMax: number }>;
+    }>
+  ): Promise<void> => {
+    const existing = await RoutineRepository.getById(routineId);
+    if (!existing) return;
+
+    await RoutineRepository.save({
+      id: existing.id,
+      planId: existing.planId,
+      isArchived: existing.isArchived,
+      name: existing.name,
+      description: existing.description,
+      colorHex: existing.colorHex,
+      targetSplit: existing.targetSplit,
+      exercises: sessionExercises.map((ex, idx) => {
+        const working = ex.sets.filter((s) => s.setType !== 'W');
+        const basis = working.length > 0 ? working : ex.sets;
+        const minReps = basis.length > 0 ? Math.min(...basis.map((s) => s.repsMin)) : 8;
+        const maxReps = basis.length > 0 ? Math.max(...basis.map((s) => s.repsMax)) : 12;
+        return {
+          exerciseId: ex.exerciseId,
+          orderIndex: idx,
+          targetSets: Math.max(1, working.length || ex.sets.length),
+          targetRepsMin: minReps,
+          targetRepsMax: maxReps,
+          restSeconds: ex.restSeconds,
+          model: ex.model,
+          notes: ex.notes,
+          sets: ex.sets.map((s, sIdx) => ({
+            setNumber: sIdx + 1,
+            setType: s.setType,
+            repsMin: s.repsMin,
+            repsMax: s.repsMax,
+          })),
+        };
+      }),
+    });
+  },
+
   delete: async (id: string): Promise<void> => {
     if (Platform.OS === 'web') {
-      const all = await RoutineRepository.getAll();
+      const all = await RoutineRepository.getAll(true);
       const filtered = all.filter((r) => r.id !== id);
       await AsyncStorage.setItem(WEB_STORAGE_KEYS.ROUTINES, JSON.stringify(filtered));
       return;

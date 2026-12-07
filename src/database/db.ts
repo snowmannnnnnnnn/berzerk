@@ -1,19 +1,31 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as SQLite from 'expo-sqlite';
+import { openLocalDatabase, type LocalSQLiteDatabase } from './sqliteClient';
 import { SEED_EXERCISES } from './seedData';
-import { Exercise, Routine, CalendarSchedule, WorkoutLog, PersonalRecord, BodyMetric, RoutineExercise } from '../types';
 
-let dbInstance: SQLite.SQLiteDatabase | null = null;
+let dbInstance: LocalSQLiteDatabase | null = null;
 
-export const getDB = () => {
+export const getDB = (): LocalSQLiteDatabase | null => {
   if (Platform.OS === 'web') {
     return null;
   }
   if (!dbInstance) {
-    dbInstance = SQLite.openDatabaseSync('berzerk_v1.db');
+    dbInstance = openLocalDatabase();
   }
   return dbInstance;
+};
+
+export const WEB_STORAGE_KEYS = {
+  EXERCISES: 'berzerk_exercises',
+  ROUTINES: 'berzerk_routines',
+  ROUTINE_EXERCISES: 'berzerk_routine_exercises',
+  SCHEDULES: 'berzerk_schedules',
+  WORKOUT_LOGS: 'berzerk_workout_logs',
+  SET_LOGS: 'berzerk_set_logs',
+  PRS: 'berzerk_prs',
+  METRICS: 'berzerk_metrics',
+  PLANS: 'berzerk_plans',
+  SETTINGS: 'berzerk_settings',
 };
 
 export const initializeDatabase = async () => {
@@ -26,7 +38,7 @@ export const initializeDatabase = async () => {
     const db = getDB();
     if (!db) return;
 
-    // Enable WAL mode & Foreign Keys for high performance and integrity
+    // Enable WAL mode & Foreign Keys
     db.execSync(`
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
@@ -43,8 +55,21 @@ export const initializeDatabase = async () => {
         createdAt TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS plans (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        startDate TEXT,
+        endDate TEXT,
+        durationWeeks INTEGER,
+        notes TEXT,
+        isActive INTEGER DEFAULT 0,
+        importedAt TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS routines (
         id TEXT PRIMARY KEY,
+        planId TEXT,
+        isArchived INTEGER DEFAULT 0,
         name TEXT NOT NULL,
         description TEXT,
         colorHex TEXT,
@@ -63,9 +88,26 @@ export const initializeDatabase = async () => {
         targetRepsMax INTEGER NOT NULL,
         targetRpe REAL,
         restSeconds INTEGER DEFAULT 90,
+        model TEXT,
         notes TEXT,
         FOREIGN KEY (routineId) REFERENCES routines (id) ON DELETE CASCADE,
         FOREIGN KEY (exerciseId) REFERENCES exercises (id)
+      );
+
+      CREATE TABLE IF NOT EXISTS routine_sets (
+        id TEXT PRIMARY KEY,
+        routineExerciseId TEXT NOT NULL,
+        setNumber INTEGER NOT NULL,
+        setType TEXT NOT NULL,
+        repsMin INTEGER NOT NULL,
+        repsMax INTEGER NOT NULL,
+        weightKg REAL,
+        FOREIGN KEY (routineExerciseId) REFERENCES routine_exercises (id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS calendar_schedules (
@@ -135,9 +177,44 @@ export const initializeDatabase = async () => {
       );
     `);
 
-    // Check if exercises are already seeded
-    const countResult = db.getFirstAsync<{ count: number }>(`SELECT COUNT(*) as count FROM exercises;`);
-    const count = (await countResult)?.count ?? 0;
+    // Idempotent column migrations for existing databases
+    const routineCols = db.getAllSync<{ name: string }>(`PRAGMA table_info(routines);`);
+    if (!routineCols.some((c) => c.name === 'planId')) {
+      db.execSync(`ALTER TABLE routines ADD COLUMN planId TEXT;`);
+    }
+    if (!routineCols.some((c) => c.name === 'isArchived')) {
+      db.execSync(`ALTER TABLE routines ADD COLUMN isArchived INTEGER DEFAULT 0;`);
+    }
+
+    const reCols = db.getAllSync<{ name: string }>(`PRAGMA table_info(routine_exercises);`);
+    if (!reCols.some((c) => c.name === 'model')) {
+      db.execSync(`ALTER TABLE routine_exercises ADD COLUMN model TEXT;`);
+    }
+
+    // One-time/idempotent cleanup: strip any warm-up ('W') sets from existing plans & renumber 1..N
+    const warmupRow = db.getFirstSync<{ count: number }>(
+      `SELECT COUNT(*) as count FROM routine_sets WHERE setType = 'W';`
+    );
+    if ((warmupRow?.count ?? 0) > 0) {
+      db.withTransactionSync(() => {
+        db.runSync(`DELETE FROM routine_sets WHERE setType = 'W';`);
+        db.runSync(`UPDATE routine_sets SET setType = 'N';`);
+        const reRows = db.getAllSync<{ id: string }>(`SELECT id FROM routine_exercises;`);
+        for (const re of reRows) {
+          const remaining = db.getAllSync<{ id: string }>(
+            `SELECT id FROM routine_sets WHERE routineExerciseId = ? ORDER BY setNumber ASC;`,
+            [re.id]
+          );
+          remaining.forEach((s, idx) => {
+            db.runSync(`UPDATE routine_sets SET setNumber = ? WHERE id = ?;`, [idx + 1, s.id]);
+          });
+        }
+      });
+    }
+
+    // Seed exercise catalog only (no sample routines or stats)
+    const countResult = db.getFirstSync<{ count: number }>(`SELECT COUNT(*) as count FROM exercises;`);
+    const count = countResult?.count ?? 0;
 
     if (count === 0) {
       const now = new Date().toISOString();
@@ -162,103 +239,10 @@ export const initializeDatabase = async () => {
         }
       });
       insertStmt.finalizeSync();
-
-      // Also seed standard sample routines (Push, Pull, Legs)
-      await seedDefaultRoutines(db);
     }
   } catch (error) {
     console.error('Failed to initialize database:', error);
   }
-};
-
-const seedDefaultRoutines = async (db: SQLite.SQLiteDatabase) => {
-  const now = new Date().toISOString();
-
-  const routines = [
-    {
-      id: 'routine_push_a',
-      name: 'Push A (Chest, Shoulders & Triceps)',
-      description: 'Heavy chest focus with overhead pressing and tricep accessories.',
-      colorHex: '#FF3B30',
-      targetSplit: 'Push',
-      exercises: [
-        { exerciseId: 'ex_bench_press', targetSets: 4, targetRepsMin: 6, targetRepsMax: 8, targetRpe: 8, restSeconds: 120 },
-        { exerciseId: 'ex_overhead_press', targetSets: 3, targetRepsMin: 8, targetRepsMax: 10, targetRpe: 8, restSeconds: 90 },
-        { exerciseId: 'ex_incline_db_press', targetSets: 3, targetRepsMin: 10, targetRepsMax: 12, targetRpe: 8.5, restSeconds: 90 },
-        { exerciseId: 'ex_cable_lateral_raise', targetSets: 4, targetRepsMin: 12, targetRepsMax: 15, targetRpe: 9, restSeconds: 60 },
-        { exerciseId: 'ex_tricep_rope_pushdown', targetSets: 3, targetRepsMin: 12, targetRepsMax: 15, targetRpe: 9, restSeconds: 60 },
-      ]
-    },
-    {
-      id: 'routine_pull_a',
-      name: 'Pull A (Back, Rear Delts & Biceps)',
-      description: 'Deadlift foundation with vertical pulling and bicep hypertrophy.',
-      colorHex: '#0A84FF',
-      targetSplit: 'Pull',
-      exercises: [
-        { exerciseId: 'ex_deadlift_conventional', targetSets: 3, targetRepsMin: 5, targetRepsMax: 5, targetRpe: 8.5, restSeconds: 180 },
-        { exerciseId: 'ex_lat_pulldown', targetSets: 4, targetRepsMin: 8, targetRepsMax: 10, targetRpe: 8, restSeconds: 90 },
-        { exerciseId: 'ex_seated_cable_row', targetSets: 3, targetRepsMin: 10, targetRepsMax: 12, targetRpe: 8, restSeconds: 90 },
-        { exerciseId: 'ex_face_pull', targetSets: 3, targetRepsMin: 15, targetRepsMax: 20, targetRpe: 8.5, restSeconds: 60 },
-        { exerciseId: 'ex_incline_db_curl', targetSets: 3, targetRepsMin: 10, targetRepsMax: 12, targetRpe: 9, restSeconds: 60 },
-      ]
-    },
-    {
-      id: 'routine_legs_a',
-      name: 'Legs A (Quads, Hamstrings & Calves)',
-      description: 'Squat-driven leg volume for maximal quad and posterior development.',
-      colorHex: '#30D158',
-      targetSplit: 'Legs',
-      exercises: [
-        { exerciseId: 'ex_barbell_back_squat', targetSets: 4, targetRepsMin: 6, targetRepsMax: 8, targetRpe: 8.5, restSeconds: 180 },
-        { exerciseId: 'ex_romanian_deadlift', targetSets: 3, targetRepsMin: 8, targetRepsMax: 10, targetRpe: 8, restSeconds: 120 },
-        { exerciseId: 'ex_leg_press', targetSets: 3, targetRepsMin: 10, targetRepsMax: 12, targetRpe: 8.5, restSeconds: 90 },
-        { exerciseId: 'ex_lying_leg_curl', targetSets: 3, targetRepsMin: 12, targetRepsMax: 15, targetRpe: 9, restSeconds: 60 },
-        { exerciseId: 'ex_standing_calf_raise', targetSets: 4, targetRepsMin: 15, targetRepsMax: 20, targetRpe: 9, restSeconds: 45 },
-      ]
-    }
-  ];
-
-  for (const r of routines) {
-    db.runSync(
-      `INSERT INTO routines (id, name, description, colorHex, targetSplit, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?);`,
-      [r.id, r.name, r.description, r.colorHex, r.targetSplit, now, now]
-    );
-
-    r.exercises.forEach((ex, index) => {
-      db.runSync(
-        `INSERT INTO routine_exercises (id, routineId, exerciseId, orderIndex, targetSets, targetRepsMin, targetRepsMax, targetRpe, restSeconds, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
-        [`re_${r.id}_${index}`, r.id, ex.exerciseId, index, ex.targetSets, ex.targetRepsMin, ex.targetRepsMax, ex.targetRpe, ex.restSeconds, '']
-      );
-    });
-  }
-
-  // Pre-schedule sample days on current month
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  const todayStr = `${year}-${month}-${day}`;
-
-  db.runSync(
-    `INSERT INTO calendar_schedules (id, dateString, routineId, isCompleted)
-     VALUES (?, ?, ?, ?);`,
-    [`sched_today`, todayStr, 'routine_push_a', 0]
-  );
-};
-
-// Web localStorage abstraction fallback
-const WEB_STORAGE_KEYS = {
-  EXERCISES: 'berzerk_exercises',
-  ROUTINES: 'berzerk_routines',
-  ROUTINE_EXERCISES: 'berzerk_routine_exercises',
-  SCHEDULES: 'berzerk_schedules',
-  WORKOUT_LOGS: 'berzerk_workout_logs',
-  SET_LOGS: 'berzerk_set_logs',
-  PRS: 'berzerk_prs',
-  METRICS: 'berzerk_metrics',
 };
 
 const initWebStorage = async () => {
@@ -267,72 +251,40 @@ const initWebStorage = async () => {
     const now = new Date().toISOString();
     const seeded = SEED_EXERCISES.map((e) => ({ ...e, createdAt: now }));
     await AsyncStorage.setItem(WEB_STORAGE_KEYS.EXERCISES, JSON.stringify(seeded));
-
-    // Default routines for web
-    const defaultRoutines: Routine[] = [
-      {
-        id: 'routine_push_a',
-        name: 'Push A (Chest, Shoulders & Triceps)',
-        description: 'Heavy chest focus with overhead pressing and tricep accessories.',
-        colorHex: '#FF3B30',
-        targetSplit: 'Push',
-        createdAt: now,
-        updatedAt: now,
-        exercises: [
-          { id: 're_1', routineId: 'routine_push_a', exerciseId: 'ex_bench_press', orderIndex: 0, targetSets: 4, targetRepsMin: 6, targetRepsMax: 8, targetRpe: 8, restSeconds: 120 },
-          { id: 're_2', routineId: 'routine_push_a', exerciseId: 'ex_overhead_press', orderIndex: 1, targetSets: 3, targetRepsMin: 8, targetRepsMax: 10, targetRpe: 8, restSeconds: 90 },
-          { id: 're_3', routineId: 'routine_push_a', exerciseId: 'ex_incline_db_press', orderIndex: 2, targetSets: 3, targetRepsMin: 10, targetRepsMax: 12, targetRpe: 8.5, restSeconds: 90 },
-          { id: 're_4', routineId: 'routine_push_a', exerciseId: 'ex_cable_lateral_raise', orderIndex: 3, targetSets: 4, targetRepsMin: 12, targetRepsMax: 15, targetRpe: 9, restSeconds: 60 },
-          { id: 're_5', routineId: 'routine_push_a', exerciseId: 'ex_tricep_rope_pushdown', orderIndex: 4, targetSets: 3, targetRepsMin: 12, targetRepsMax: 15, targetRpe: 9, restSeconds: 60 },
-        ]
-      },
-      {
-        id: 'routine_pull_a',
-        name: 'Pull A (Back, Rear Delts & Biceps)',
-        description: 'Deadlift foundation with vertical pulling and bicep hypertrophy.',
-        colorHex: '#0A84FF',
-        targetSplit: 'Pull',
-        createdAt: now,
-        updatedAt: now,
-        exercises: [
-          { id: 're_6', routineId: 'routine_pull_a', exerciseId: 'ex_deadlift_conventional', orderIndex: 0, targetSets: 3, targetRepsMin: 5, targetRepsMax: 5, targetRpe: 8.5, restSeconds: 180 },
-          { id: 're_7', routineId: 'routine_pull_a', exerciseId: 'ex_lat_pulldown', orderIndex: 1, targetSets: 4, targetRepsMin: 8, targetRepsMax: 10, targetRpe: 8, restSeconds: 90 },
-          { id: 're_8', routineId: 'routine_pull_a', exerciseId: 'ex_seated_cable_row', orderIndex: 2, targetSets: 3, targetRepsMin: 10, targetRepsMax: 12, targetRpe: 8, restSeconds: 90 },
-          { id: 're_9', routineId: 'routine_pull_a', exerciseId: 'ex_face_pull', orderIndex: 3, targetSets: 3, targetRepsMin: 15, targetRepsMax: 20, targetRpe: 8.5, restSeconds: 60 },
-          { id: 're_10', routineId: 'routine_pull_a', exerciseId: 'ex_incline_db_curl', orderIndex: 4, targetSets: 3, targetRepsMin: 10, targetRepsMax: 12, targetRpe: 9, restSeconds: 60 },
-        ]
-      },
-      {
-        id: 'routine_legs_a',
-        name: 'Legs A (Quads, Hamstrings & Calves)',
-        description: 'Squat-driven leg volume for maximal quad and posterior development.',
-        colorHex: '#30D158',
-        targetSplit: 'Legs',
-        createdAt: now,
-        updatedAt: now,
-        exercises: [
-          { id: 're_11', routineId: 'routine_legs_a', exerciseId: 'ex_barbell_back_squat', orderIndex: 0, targetSets: 4, targetRepsMin: 6, targetRepsMax: 8, targetRpe: 8.5, restSeconds: 180 },
-          { id: 're_12', routineId: 'routine_legs_a', exerciseId: 'ex_romanian_deadlift', orderIndex: 1, targetSets: 3, targetRepsMin: 8, targetRepsMax: 10, targetRpe: 8, restSeconds: 120 },
-          { id: 're_13', routineId: 'routine_legs_a', exerciseId: 'ex_leg_press', orderIndex: 2, targetSets: 3, targetRepsMin: 10, targetRepsMax: 12, targetRpe: 8.5, restSeconds: 90 },
-          { id: 're_14', routineId: 'routine_legs_a', exerciseId: 'ex_lying_leg_curl', orderIndex: 3, targetSets: 3, targetRepsMin: 12, targetRepsMax: 15, targetRpe: 9, restSeconds: 60 },
-          { id: 're_15', routineId: 'routine_legs_a', exerciseId: 'ex_standing_calf_raise', orderIndex: 4, targetSets: 4, targetRepsMin: 15, targetRepsMax: 20, targetRpe: 9, restSeconds: 45 },
-        ]
+  }
+  const existingRoutines = await AsyncStorage.getItem(WEB_STORAGE_KEYS.ROUTINES);
+  if (!existingRoutines) {
+    await AsyncStorage.setItem(WEB_STORAGE_KEYS.ROUTINES, JSON.stringify([]));
+  } else {
+    try {
+      const parsed = JSON.parse(existingRoutines);
+      let changed = false;
+      for (const r of parsed) {
+        for (const re of r.exercises || []) {
+          if (Array.isArray(re.sets) && re.sets.some((s: any) => s.setType !== 'N')) {
+            const working = re.sets.filter((s: any) => s.setType !== 'W');
+            re.sets = (working.length > 0 ? working : re.sets).map((s: any, idx: number) => ({
+              ...s,
+              setNumber: idx + 1,
+              setType: 'N',
+            }));
+            changed = true;
+          }
+        }
       }
-    ];
-
-    await AsyncStorage.setItem(WEB_STORAGE_KEYS.ROUTINES, JSON.stringify(defaultRoutines));
-
-    const today = new Date();
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    const day = String(today.getDate()).padStart(2, '0');
-    const todayStr = `${year}-${month}-${day}`;
-
-    const defaultSchedules: CalendarSchedule[] = [
-      { id: 'sched_today', dateString: todayStr, routineId: 'routine_push_a', isCompleted: false }
-    ];
-    await AsyncStorage.setItem(WEB_STORAGE_KEYS.SCHEDULES, JSON.stringify(defaultSchedules));
+      if (changed) {
+        await AsyncStorage.setItem(WEB_STORAGE_KEYS.ROUTINES, JSON.stringify(parsed));
+      }
+    } catch {
+      // ignore malformed storage
+    }
+  }
+  const existingPlans = await AsyncStorage.getItem(WEB_STORAGE_KEYS.PLANS);
+  if (!existingPlans) {
+    await AsyncStorage.setItem(WEB_STORAGE_KEYS.PLANS, JSON.stringify([]));
+  }
+  const existingSettings = await AsyncStorage.getItem(WEB_STORAGE_KEYS.SETTINGS);
+  if (!existingSettings) {
+    await AsyncStorage.setItem(WEB_STORAGE_KEYS.SETTINGS, JSON.stringify({}));
   }
 };
-
-export { WEB_STORAGE_KEYS };

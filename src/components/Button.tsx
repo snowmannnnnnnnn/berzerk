@@ -110,7 +110,7 @@ const styles = StyleSheet.create({
     color: Colors.text,
   },
   text_danger: {
-    color: Colors.buttonText,
+    color: Colors.dangerText,
   },
   text_ghost: {
     color: Colors.textSecondary,

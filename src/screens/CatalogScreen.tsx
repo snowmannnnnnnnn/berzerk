@@ -10,7 +10,7 @@ import { Badge } from '../components/Badge';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
 import { Exercise, MuscleGroup, EquipmentType } from '../types';
 
-export const CatalogScreen: React.FC = () => {
+export const CatalogScreen: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const navigation = useNavigation<any>();
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -73,7 +73,8 @@ export const CatalogScreen: React.FC = () => {
     <View style={styles.container}>
       <Header
         title="EXERCISES"
-        subtitle="120+ exercise catalog & PR analytics"
+        subtitle="Exercise catalog & PR analytics"
+        safeTop={!embedded}
         rightAction={{
           icon: <Plus size={20} color={Colors.primary} />,
           onPress: () => setCreateModalVisible(true),
@@ -212,7 +213,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.cardBorder,
   },
   categoryChipActive: {
-    backgroundColor: 'rgba(255, 59, 48, 0.2)',
+    backgroundColor: Colors.primarySoft,
     borderColor: Colors.primary,
   },
   categoryText: {
@@ -225,7 +226,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 20,
-    paddingBottom: 40,
+    paddingBottom: 110,
     gap: 10,
   },
   exerciseItemCard: {

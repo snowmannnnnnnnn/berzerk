@@ -1,6 +1,21 @@
+export const parseLocalDate = (dateString: string): Date => {
+  const parts = dateString.split('-').map(Number);
+  if (parts.length === 3 && !parts.some(Number.isNaN)) {
+    return new Date(parts[0], parts[1] - 1, parts[2]);
+  }
+  return new Date(dateString);
+};
+
+export const toLocalDateString = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export const formatDate = (dateString: string): string => {
   if (!dateString) return '';
-  const date = new Date(dateString);
+  const date = parseLocalDate(dateString);
   return date.toLocaleDateString('en-US', {
     weekday: 'short',
     month: 'short',
@@ -8,12 +23,69 @@ export const formatDate = (dateString: string): string => {
   });
 };
 
+export const formatFriendlyDate = (dateString: string): string => {
+  if (!dateString) return '';
+  const date = parseLocalDate(dateString);
+  const month = date.toLocaleDateString('en-US', { month: 'long' });
+  const day = date.getDate();
+  const mod100 = day % 100;
+  let suffix = 'th';
+  if (mod100 < 11 || mod100 > 13) {
+    if (day % 10 === 1) suffix = 'st';
+    else if (day % 10 === 2) suffix = 'nd';
+    else if (day % 10 === 3) suffix = 'rd';
+  }
+  return `${month} ${day}${suffix}`;
+};
+
 export const getTodayDateString = (): string => {
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return toLocalDateString(new Date());
+};
+
+export const addDays = (dateString: string, delta: number): string => {
+  const d = parseLocalDate(dateString);
+  d.setDate(d.getDate() + delta);
+  return toLocalDateString(d);
+};
+
+export const isDateInRange = (dateString: string, from: string, to: string): boolean => {
+  return dateString >= from && dateString <= to;
+};
+
+export interface WeekDayItem {
+  dateString: string;
+  dayNumber: number;
+  weekdayShort: string;
+  isToday: boolean;
+  isPast: boolean;
+  isFuture: boolean;
+}
+
+export const getWeekDates = (anchorDateString: string): WeekDayItem[] => {
+  const anchor = parseLocalDate(anchorDateString);
+  const todayStr = getTodayDateString();
+  // Monday-first week: Mon=0 .. Sun=6
+  const day = anchor.getDay();
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  const monday = new Date(anchor);
+  monday.setDate(anchor.getDate() + diffToMon);
+
+  const weekdayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const items: WeekDayItem[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + i);
+    const ds = toLocalDateString(d);
+    items.push({
+      dateString: ds,
+      dayNumber: d.getDate(),
+      weekdayShort: weekdayLabels[d.getDay()],
+      isToday: ds === todayStr,
+      isPast: ds < todayStr,
+      isFuture: ds > todayStr,
+    });
+  }
+  return items;
 };
 
 export interface MonthGridDay {
@@ -74,7 +146,7 @@ export const generateMonthGrid = (year: number, month: number): MonthGridDay[] =
       dayNumber: day,
       isCurrentMonth: false,
       isToday: dateStr === todayStr,
-      dayOfWeek: (days.length) % 7,
+      dayOfWeek: days.length % 7,
     });
   }
 

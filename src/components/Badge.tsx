@@ -23,7 +23,7 @@ export const SetTypeBadge: React.FC<{ type: SetType; size?: 'sm' | 'md' }> = ({ 
     W: { label: 'WARMUP', color: Colors.warmupBadge, bg: 'rgba(255, 159, 10, 0.15)' },
     N: { label: 'NORMAL', color: Colors.normalBadge, bg: 'rgba(10, 132, 255, 0.15)' },
     D: { label: 'DROP', color: Colors.dropBadge, bg: 'rgba(191, 90, 242, 0.15)' },
-    F: { label: 'FAIL', color: Colors.failureBadge, bg: 'rgba(255, 59, 48, 0.15)' },
+    F: { label: 'FAIL', color: Colors.failureBadge, bg: 'rgba(255, 69, 58, 0.16)' },
   };
 
   const config = configMap[type] || configMap.N;
@@ -43,9 +43,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   primary: {
-    backgroundColor: 'rgba(255, 59, 48, 0.18)',
+    backgroundColor: Colors.primarySoft,
     borderWidth: 1,
-    borderColor: 'rgba(255, 59, 48, 0.35)',
+    borderColor: Colors.primaryBorder,
   },
   secondary: {
     backgroundColor: Colors.cardElevated,

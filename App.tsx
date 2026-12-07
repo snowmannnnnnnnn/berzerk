@@ -3,20 +3,25 @@ import { View, Text, StyleSheet, StatusBar, ActivityIndicator } from 'react-nati
 import { NavigationContainer, DarkTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Flame, Dumbbell, Calendar, BookOpen, Scale } from 'lucide-react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { Flame } from 'lucide-react-native';
 
 import { Colors } from './src/theme/colors';
 import { initializeDatabase } from './src/database/db';
+import { syncDailyWorkoutNotification } from './src/utils/notifications';
+import { PillTabBar } from './src/components/PillTabBar';
 
 // Screens
-import { TodayScreen } from './src/screens/TodayScreen';
-import { WorkoutsLibraryScreen } from './src/screens/WorkoutsLibraryScreen';
+import { HomeScreen } from './src/screens/HomeScreen';
 import { CalendarScreen } from './src/screens/CalendarScreen';
-import { CatalogScreen } from './src/screens/CatalogScreen';
+import { WorkoutsLibraryScreen } from './src/screens/WorkoutsLibraryScreen';
 import { MetricsScreen } from './src/screens/MetricsScreen';
 import { ActiveWorkoutScreen } from './src/screens/ActiveWorkoutScreen';
 import { RoutineEditorScreen } from './src/screens/RoutineEditorScreen';
 import { ExerciseDetailScreen } from './src/screens/ExerciseDetailScreen';
+import { CalendarDayScreen } from './src/screens/CalendarDayScreen';
+import { PlanImportScreen } from './src/screens/PlanImportScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -36,54 +41,16 @@ const CustomDarkTheme = {
 const TabNavigator = () => {
   return (
     <Tab.Navigator
+      tabBar={(props) => <PillTabBar {...props} />}
       screenOptions={{
         headerShown: false,
-        tabBarStyle: styles.tabBar,
-        tabBarActiveTintColor: Colors.primary,
-        tabBarInactiveTintColor: Colors.textMuted,
-        tabBarLabelStyle: styles.tabBarLabel,
+        animation: 'fade',
       }}
     >
-      <Tab.Screen
-        name="Today"
-        component={TodayScreen}
-        options={{
-          tabBarLabel: 'Today',
-          tabBarIcon: ({ color, size }) => <Flame size={size - 2} color={color} />,
-        }}
-      />
-      <Tab.Screen
-        name="WorkoutsLibrary"
-        component={WorkoutsLibraryScreen}
-        options={{
-          tabBarLabel: 'Workouts',
-          tabBarIcon: ({ color, size }) => <Dumbbell size={size - 2} color={color} />,
-        }}
-      />
-      <Tab.Screen
-        name="Calendar"
-        component={CalendarScreen}
-        options={{
-          tabBarLabel: 'Mesocycle',
-          tabBarIcon: ({ color, size }) => <Calendar size={size - 2} color={color} />,
-        }}
-      />
-      <Tab.Screen
-        name="Catalog"
-        component={CatalogScreen}
-        options={{
-          tabBarLabel: 'Exercises',
-          tabBarIcon: ({ color, size }) => <BookOpen size={size - 2} color={color} />,
-        }}
-      />
-      <Tab.Screen
-        name="Metrics"
-        component={MetricsScreen}
-        options={{
-          tabBarLabel: 'Metrics',
-          tabBarIcon: ({ color, size }) => <Scale size={size - 2} color={color} />,
-        }}
-      />
+      <Tab.Screen name="Home" component={HomeScreen} />
+      <Tab.Screen name="Calendar" component={CalendarScreen} />
+      <Tab.Screen name="WorkoutsLibrary" component={WorkoutsLibraryScreen} />
+      <Tab.Screen name="Metrics" component={MetricsScreen} />
     </Tab.Navigator>
   );
 };
@@ -95,6 +62,7 @@ export default function App() {
     const setup = async () => {
       try {
         await initializeDatabase();
+        syncDailyWorkoutNotification().catch(() => {});
       } catch (err) {
         console.error('Initialization error:', err);
       } finally {
@@ -106,50 +74,45 @@ export default function App() {
 
   if (!isReady) {
     return (
-      <View style={styles.splashContainer}>
-        <StatusBar barStyle="light-content" backgroundColor={Colors.background} />
-        <Flame size={48} color={Colors.primary} />
-        <Text style={styles.splashTitle}>BERZERK</Text>
-        <Text style={styles.splashSubtitle}>FORGING STRENGTH</Text>
-        <ActivityIndicator size="small" color={Colors.primary} style={{ marginTop: 20 }} />
-      </View>
+      <SafeAreaProvider>
+        <View style={styles.splashContainer}>
+          <StatusBar barStyle="light-content" />
+          <Flame size={48} color={Colors.primary} />
+          <Text style={styles.splashTitle}>BERZERK</Text>
+          <Text style={styles.splashSubtitle}>FORGING STRENGTH</Text>
+          <ActivityIndicator size="small" color={Colors.primary} style={{ marginTop: 20 }} />
+        </View>
+      </SafeAreaProvider>
     );
   }
 
   return (
-    <NavigationContainer theme={CustomDarkTheme}>
-      <StatusBar barStyle="light-content" backgroundColor={Colors.background} />
-      <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
-        <Stack.Screen name="MainTabs" component={TabNavigator} />
-        <Stack.Screen
-          name="ActiveWorkout"
-          component={ActiveWorkoutScreen}
-          options={{
-            animation: 'slide_from_bottom',
-            gestureEnabled: false,
-          }}
-        />
-        <Stack.Screen name="RoutineEditor" component={RoutineEditorScreen} />
-        <Stack.Screen name="ExerciseDetail" component={ExerciseDetailScreen} />
-      </Stack.Navigator>
-    </NavigationContainer>
+    <SafeAreaProvider style={{ flex: 1, backgroundColor: Colors.background }}>
+      <GestureHandlerRootView style={{ flex: 1, backgroundColor: Colors.background }}>
+        <NavigationContainer theme={CustomDarkTheme}>
+          <StatusBar barStyle="light-content" />
+          <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+            <Stack.Screen name="MainTabs" component={TabNavigator} />
+            <Stack.Screen
+              name="ActiveWorkout"
+              component={ActiveWorkoutScreen}
+              options={{
+                animation: 'slide_from_bottom',
+                gestureEnabled: false,
+              }}
+            />
+            <Stack.Screen name="RoutineEditor" component={RoutineEditorScreen} />
+            <Stack.Screen name="ExerciseDetail" component={ExerciseDetailScreen} />
+            <Stack.Screen name="CalendarDay" component={CalendarDayScreen} />
+            <Stack.Screen name="PlanImport" component={PlanImportScreen} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </GestureHandlerRootView>
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  tabBar: {
-    backgroundColor: Colors.backgroundSecondary,
-    borderTopWidth: 1,
-    borderTopColor: Colors.cardBorder,
-    height: 60,
-    paddingBottom: 8,
-    paddingTop: 6,
-  },
-  tabBarLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-  },
   splashContainer: {
     flex: 1,
     backgroundColor: Colors.background,

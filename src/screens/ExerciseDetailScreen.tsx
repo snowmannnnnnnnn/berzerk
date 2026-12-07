@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Trophy, Flame, Dumbbell, Award, Zap } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { Card } from '../components/Card';
@@ -15,6 +16,7 @@ import { Exercise, PersonalRecord } from '../types';
 export const ExerciseDetailScreen: React.FC = () => {
   const route = useRoute<any>();
   const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
   const exerciseId = route.params?.exerciseId || 'ex_bench_press';
 
   const [exercise, setExercise] = useState<Exercise | null>(null);
@@ -54,7 +56,7 @@ export const ExerciseDetailScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       {/* Top Bar */}
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}>
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
           <ArrowLeft size={20} color={Colors.text} />
         </TouchableOpacity>

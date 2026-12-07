@@ -51,6 +51,16 @@ export interface Exercise {
   createdAt: string;
 }
 
+export interface RoutineSet {
+  id: string;
+  routineExerciseId: string;
+  setNumber: number;
+  setType: SetType;
+  repsMin: number;
+  repsMax: number;
+  weightKg?: number;
+}
+
 export interface RoutineExercise {
   id: string;
   routineId: string;
@@ -61,19 +71,58 @@ export interface RoutineExercise {
   targetRepsMax: number;
   targetRpe?: number;
   restSeconds: number;
+  model?: string;
   notes?: string;
   exercise?: Exercise;
+  sets?: RoutineSet[];
 }
 
 export interface Routine {
   id: string;
+  planId?: string;
+  isArchived?: boolean;
   name: string;
   description?: string;
   colorHex?: string;
-  targetSplit?: string; // e.g. "Push", "Pull", "Legs", "Upper", "Lower", "Full Body"
+  targetSplit?: string;
   createdAt: string;
   updatedAt: string;
   exercises?: RoutineExercise[];
+}
+
+export interface PlanMeta {
+  id: string;
+  name: string;
+  startDate?: string;
+  endDate?: string;
+  durationWeeks?: number;
+  notes?: string;
+  isActive: boolean;
+  importedAt: string;
+}
+
+export interface RestRuleEntry {
+  upToReps: number;
+  seconds: number;
+}
+
+export interface RestRules {
+  warmupSeconds?: number;
+  byReps: RestRuleEntry[];
+}
+
+export interface DeloadWindow {
+  from: string;
+  to: string;
+  setsMultiplier: number;
+  weightMultiplier: number;
+  note?: string;
+}
+
+export interface NotificationSettings {
+  enabled: boolean;
+  hour: number;
+  minute: number;
 }
 
 export interface CalendarSchedule {
@@ -120,7 +169,7 @@ export interface PersonalRecord {
   id: string;
   exerciseId: string;
   prType: 'heaviest_weight' | 'best_1rm' | 'max_volume_set' | 'max_reps';
-  value: number; // weight or volume
+  value: number;
   reps: number;
   weight: number;
   achievedAt: string;

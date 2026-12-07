@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.cardBorder,
   },
   filterChipActive: {
-    backgroundColor: 'rgba(255, 59, 48, 0.2)',
+    backgroundColor: Colors.primarySoft,
     borderColor: Colors.primary,
   },
   filterText: {
@@ -276,7 +276,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(255, 59, 48, 0.15)',
+    backgroundColor: Colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 12,

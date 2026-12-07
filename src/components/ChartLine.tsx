@@ -214,7 +214,7 @@ const styles = StyleSheet.create({
     color: Colors.success,
   },
   diffNegative: {
-    backgroundColor: 'rgba(255, 59, 48, 0.15)',
+    backgroundColor: 'rgba(255, 69, 58, 0.16)',
     color: Colors.danger,
   },
   emptyContainer: {

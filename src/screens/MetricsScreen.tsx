@@ -1,17 +1,22 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Alert } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
-import { Scale, Plus, TrendingDown, TrendingUp, Calendar, Ruler, Award } from 'lucide-react-native';
+import React, { useState, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, TextInput } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { Scale, Plus, Trophy, ChevronRight } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { ChartLine } from '../components/ChartLine';
 import { BodyMetricRepository } from '../database/repositories/bodyMetricRepository';
+import { PRRepository } from '../database/repositories/prRepository';
 import { getTodayDateString, formatDate } from '../utils/dateUtils';
-import { BodyMetric } from '../types';
+import { BodyMetric, PersonalRecord } from '../types';
 
 export const MetricsScreen: React.FC = () => {
+  const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
+  const [prs, setPrs] = useState<PersonalRecord[]>([]);
   const [metrics, setMetrics] = useState<BodyMetric[]>([]);
   const [rollingData, setRollingData] = useState<{ date: string; value: number; secondaryValue?: number }[]>([]);
   const [weightInput, setWeightInput] = useState('');
@@ -19,11 +24,16 @@ export const MetricsScreen: React.FC = () => {
   const [chestInput, setChestInput] = useState('');
   const [armsInput, setArmsInput] = useState('');
   const [thighsInput, setThighsInput] = useState('');
-  const [selectedDate, setSelectedDate] = useState(getTodayDateString());
+  const [selectedDate] = useState(getTodayDateString());
+  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   const loadData = async () => {
-    const list = await BodyMetricRepository.getAll();
-    const rolling = await BodyMetricRepository.getRollingAverages();
+    const [allPrs, list, rolling] = await Promise.all([
+      PRRepository.getAll(),
+      BodyMetricRepository.getAll(),
+      BodyMetricRepository.getRollingAverages(),
+    ]);
+    setPrs(allPrs);
     setMetrics(list);
 
     setRollingData(
@@ -47,9 +57,10 @@ export const MetricsScreen: React.FC = () => {
   );
 
   const handleSaveMetric = async () => {
+    setFeedback(null);
     const numWeight = parseFloat(weightInput);
     if (!numWeight || numWeight <= 0) {
-      Alert.alert('Invalid Weight', 'Please enter a valid body weight.');
+      setFeedback({ text: 'Please enter a valid body weight.', isError: true });
       return;
     }
 
@@ -62,7 +73,7 @@ export const MetricsScreen: React.FC = () => {
       thighsCm: parseFloat(thighsInput) || undefined,
     });
 
-    Alert.alert('Logged', `Bodyweight of ${numWeight} kg logged for ${selectedDate}.`);
+    setFeedback({ text: `Logged ${numWeight} kg for ${selectedDate}.` });
     loadData();
   };
 
@@ -71,14 +82,53 @@ export const MetricsScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      <Header title="BODY METRICS" subtitle="Weight logging & 7-day rolling trendlines" />
+      <Header title="PROGRESS" subtitle="Personal records & bodyweight trends" />
 
-      <ScrollView style={styles.contentScroll} contentContainerStyle={styles.content}>
-        {/* Quick Log Card */}
-        <Card style={styles.logCard} glow>
+      <ScrollView
+        style={styles.contentScroll}
+        contentContainerStyle={[styles.content, { paddingBottom: 100 + insets.bottom }]}
+      >
+        {/* Personal Records Section */}
+        <View style={styles.sectionHeaderRow}>
+          <Trophy size={16} color={Colors.gold} />
+          <Text style={styles.sectionHeader}>PERSONAL RECORDS ({prs.length})</Text>
+        </View>
+
+        {prs.length === 0 ? (
+          <Card style={styles.emptyPrCard}>
+            <Text style={styles.emptyPrText}>
+              No PRs recorded yet. Complete sets during a workout to automatically track 1RM and weight records.
+            </Text>
+          </Card>
+        ) : (
+          <View style={styles.prList}>
+            {prs.map((pr) => (
+              <Card
+                key={pr.id}
+                style={styles.prCard}
+                onPress={() => navigation.navigate('ExerciseDetail', { exerciseId: pr.exerciseId })}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.prExerciseName}>{pr.exerciseName}</Text>
+                  <Text style={styles.prMetaText}>
+                    {pr.prType === 'best_1rm' ? 'Estimated 1RM' : 'Heaviest Weight'} • {pr.weight} kg × {pr.reps} reps
+                  </Text>
+                </View>
+                <View style={styles.prRight}>
+                  <Text style={styles.prValue}>{pr.value} kg</Text>
+                  <ChevronRight size={16} color={Colors.textSecondary} />
+                </View>
+              </Card>
+            ))}
+          </View>
+        )}
+
+        {/* Bodyweight Quick Log Card */}
+        <Text style={styles.sectionHeader}>BODYWEIGHT & MEASUREMENTS</Text>
+        <Card style={styles.logCard}>
           <View style={styles.logCardHeader}>
             <View style={styles.logHeaderLeft}>
-              <Scale size={20} color={Colors.primary} />
+              <Scale size={18} color={Colors.primary} />
               <Text style={styles.logCardTitle}>LOG TODAY'S WEIGHT</Text>
             </View>
             <Text style={styles.dateLabel}>{formatDate(selectedDate)}</Text>
@@ -106,7 +156,12 @@ export const MetricsScreen: React.FC = () => {
             />
           </View>
 
-          {/* Optional Measurements Row */}
+          {feedback ? (
+            <Text style={[styles.feedbackText, feedback.isError && { color: Colors.danger }]}>
+              {feedback.text}
+            </Text>
+          ) : null}
+
           <Text style={styles.measurementsTitle}>OPTIONAL MEASUREMENTS (CM):</Text>
           <View style={styles.measurementsGrid}>
             <View style={styles.measureCol}>
@@ -175,7 +230,7 @@ export const MetricsScreen: React.FC = () => {
           </View>
 
           <Text style={styles.chartLegend}>
-            🔴 Solid Line = Daily Weight • 🟡 Dashed Line = 7-Day Rolling Trend
+            Lime = Daily Weight • Gold = 7-Day Rolling Trend
           </Text>
 
           <ChartLine
@@ -188,7 +243,6 @@ export const MetricsScreen: React.FC = () => {
           />
         </Card>
 
-        {/* History Entries Table */}
         <Text style={styles.sectionHeader}>LOGGED ENTRIES ({metrics.length})</Text>
         <Card style={styles.tableCard}>
           {metrics.length === 0 ? (
@@ -224,8 +278,57 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: 20,
-    paddingBottom: 40,
-    gap: 16,
+    paddingBottom: 110,
+    gap: 14,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sectionHeader: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.textSecondary,
+    letterSpacing: 1,
+    marginTop: 4,
+  },
+  emptyPrCard: {
+    padding: 16,
+  },
+  emptyPrText: {
+    fontSize: 12,
+    color: Colors.textSecondary,
+    lineHeight: 18,
+  },
+  prList: {
+    gap: 8,
+  },
+  prCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 14,
+  },
+  prExerciseName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  prMetaText: {
+    fontSize: 11,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  prRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  prValue: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: Colors.gold,
   },
   logCard: {
     padding: 18,
@@ -278,6 +381,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: Colors.textSecondary,
+  },
+  feedbackText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.primary,
   },
   measurementsTitle: {
     fontSize: 10,
@@ -348,13 +456,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
     marginBottom: 16,
-  },
-  sectionHeader: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    letterSpacing: 1,
-    marginTop: 8,
   },
   tableCard: {
     padding: 14,

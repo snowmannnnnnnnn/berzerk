@@ -1,27 +1,50 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, FlatList, Alert } from 'react-native';
+import React, { useState, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { Dumbbell, Plus, Play, Edit3, Trash2, Calendar, Clock, Award, ChevronRight, Zap } from 'lucide-react-native';
+import {
+  Plus,
+  Play,
+  Edit3,
+  Trash2,
+  Upload,
+  Download,
+  FileCode2,
+  X,
+} from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
+import { CatalogScreen } from './CatalogScreen';
 import { RoutineRepository } from '../database/repositories/routineRepository';
-import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
-import { Routine, WorkoutLog } from '../types';
+import { PlanRepository } from '../database/repositories/planRepository';
+import { CycleRepository } from '../database/repositories/cycleRepository';
+import { exportActivePlan, downloadOrSharePlanFile } from '../plan/exportPlan';
+import { formatRestShort } from '../utils/restRules';
+import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
+import { PlanMeta, Routine } from '../types';
 
 export const WorkoutsLibraryScreen: React.FC = () => {
   const navigation = useNavigation<any>();
-  const [activeTab, setActiveTab] = useState<'templates' | 'history'>('templates');
+  const insets = useSafeAreaInsets();
+  const [activeTab, setActiveTab] = useState<'routines' | 'exercises'>('routines');
   const [routines, setRoutines] = useState<Routine[]>([]);
-  const [logs, setLogs] = useState<WorkoutLog[]>([]);
+  const [activePlan, setActivePlan] = useState<PlanMeta | null>(null);
+  const [cycle, setCycle] = useState<string[]>([]);
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Routine | null>(null);
 
   const loadData = async () => {
-    const allRoutines = await RoutineRepository.getAll();
-    const allLogs = await WorkoutLogRepository.getAll();
-    setRoutines(allRoutines);
-    setLogs(allLogs);
+    const [ordered, plan, cyc] = await Promise.all([
+      CycleRepository.getOrderedCycleRoutines(),
+      PlanRepository.getActivePlan(),
+      CycleRepository.getCycle(),
+    ]);
+    setRoutines(ordered);
+    setActivePlan(plan);
+    setCycle(cyc);
   };
 
   useFocusEffect(
@@ -30,27 +53,40 @@ export const WorkoutsLibraryScreen: React.FC = () => {
     }, [])
   );
 
-  const handleDeleteRoutine = (routine: Routine) => {
-    Alert.alert('Delete Routine', `Are you sure you want to delete "${routine.name}"?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          await RoutineRepository.delete(routine.id);
-          loadData();
-        },
-      },
-    ]);
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    await RoutineRepository.delete(deleteTarget.id);
+    setDeleteTarget(null);
+    loadData();
+  };
+
+  const handleExportPlan = async () => {
+    setExportStatus(null);
+    const plan = await exportActivePlan();
+    if (!plan) {
+      setExportStatus('No active plan or routines to export yet.');
+      return;
+    }
+    const res = await downloadOrSharePlanFile(plan);
+    setExportStatus(res.message);
+  };
+
+  const renderPlanWindow = (plan: PlanMeta) => {
+    const parts: string[] = [];
+    if (plan.startDate && plan.endDate) parts.push(`${plan.startDate} → ${plan.endDate}`);
+    else if (plan.startDate) parts.push(`Started ${plan.startDate}`);
+    if (plan.durationWeeks) parts.push(`${plan.durationWeeks} weeks`);
+    if (parts.length === 0) return 'Indefinite rotation';
+    return parts.join(' · ');
   };
 
   return (
     <View style={styles.container}>
       <Header
         title="WORKOUTS"
-        subtitle="Saved routines & completed training sessions"
+        subtitle="Active plan, routines & exercise catalog"
         rightAction={
-          activeTab === 'templates'
+          activeTab === 'routines'
             ? {
                 icon: <Plus size={20} color={Colors.primary} />,
                 onPress: () => navigation.navigate('RoutineEditor'),
@@ -59,166 +95,190 @@ export const WorkoutsLibraryScreen: React.FC = () => {
         }
       />
 
-      {/* Tabs Switcher */}
+      {/* Segmented Switch */}
       <View style={styles.tabBar}>
         <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'templates' && styles.tabBtnActive]}
-          onPress={() => setActiveTab('templates')}
+          style={[styles.tabBtn, activeTab === 'routines' && styles.tabBtnActive]}
+          onPress={() => setActiveTab('routines')}
         >
-          <Text style={[styles.tabText, activeTab === 'templates' && styles.tabTextActive]}>
-            TEMPLATES ({routines.length})
+          <Text style={[styles.tabText, activeTab === 'routines' && styles.tabTextActive]}>
+            ROUTINES ({routines.length})
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.tabBtn, activeTab === 'history' && styles.tabBtnActive]}
-          onPress={() => setActiveTab('history')}
+          style={[styles.tabBtn, activeTab === 'exercises' && styles.tabBtnActive]}
+          onPress={() => setActiveTab('exercises')}
         >
-          <Text style={[styles.tabText, activeTab === 'history' && styles.tabTextActive]}>
-            HISTORY LOGS ({logs.length})
+          <Text style={[styles.tabText, activeTab === 'exercises' && styles.tabTextActive]}>
+            EXERCISE LIBRARY
           </Text>
         </TouchableOpacity>
       </View>
 
-      {/* Templates View */}
-      {activeTab === 'templates' ? (
-        <ScrollView style={styles.listWrapper} contentContainerStyle={styles.listContent}>
+      {activeTab === 'exercises' ? (
+        <View style={{ flex: 1 }}>
+          <CatalogScreen embedded />
+        </View>
+      ) : (
+        <ScrollView
+          style={styles.listWrapper}
+          contentContainerStyle={[styles.listContent, { paddingBottom: 100 + insets.bottom }]}
+        >
+          {/* Active Plan Management Card */}
+          <Card style={styles.planCard}>
+            <View style={styles.planHeaderRow}>
+              <View style={styles.planIconBox}>
+                <FileCode2 size={20} color={Colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.planLabel}>ACTIVE PLAN</Text>
+                <Text style={styles.planName}>
+                  {activePlan ? activePlan.name : 'No plan imported'}
+                </Text>
+                <Text style={styles.planMeta}>
+                  {activePlan
+                    ? `${renderPlanWindow(activePlan)} · ${cycle.length} cycle slots`
+                    : 'Import a .plan.json file to configure your rotation'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.planActionsRow}>
+              <Button
+                title="Import Plan"
+                variant="primary"
+                size="sm"
+                icon={<Upload size={14} color={Colors.buttonText} />}
+                onPress={() => navigation.navigate('PlanImport')}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Export JSON"
+                variant="secondary"
+                size="sm"
+                icon={<Download size={14} color={Colors.text} />}
+                onPress={handleExportPlan}
+                style={{ flex: 1 }}
+              />
+            </View>
+
+            {exportStatus ? <Text style={styles.exportStatus}>{exportStatus}</Text> : null}
+          </Card>
+
           <TouchableOpacity
             style={styles.createCard}
             onPress={() => navigation.navigate('RoutineEditor')}
             activeOpacity={0.8}
           >
             <View style={styles.createIconWrapper}>
-              <Plus size={20} color={Colors.primary} />
+              <Plus size={18} color={Colors.primary} />
             </View>
             <View>
-              <Text style={styles.createTitle}>Create New Routine Template</Text>
-              <Text style={styles.createSub}>Build custom splits, target sets, reps & RPE</Text>
+              <Text style={styles.createTitle}>Create New Routine</Text>
+              <Text style={styles.createSub}>Add a workout day, exercises, reps & rest times</Text>
             </View>
           </TouchableOpacity>
 
-          {routines.map((routine) => (
-            <Card key={routine.id} style={styles.routineCard}>
-              <View style={styles.routineHeader}>
-                <View style={styles.routineTitleRow}>
-                  <View style={[styles.colorIndicator, { backgroundColor: routine.colorHex || Colors.primary }]} />
-                  <Text style={styles.routineName}>{routine.name}</Text>
+          {routines.map((routine) => {
+            const group = getGroupName(routine.name);
+            const grpStyle = getGroupStyle(group);
+            return (
+              <Card key={routine.id} style={styles.routineCard}>
+                <View style={styles.routineHeader}>
+                  <View style={styles.routineTitleRow}>
+                    <View style={[styles.colorIndicator, { backgroundColor: grpStyle.color }]} />
+                    <Text style={styles.routineName}>{routine.name}</Text>
+                  </View>
+                  <Badge label={group} variant="secondary" size="sm" />
                 </View>
-                <Badge label={routine.targetSplit || 'Split'} variant="secondary" size="sm" />
-              </View>
 
-              {routine.description ? (
-                <Text style={styles.routineDescription}>{routine.description}</Text>
-              ) : null}
+                {routine.description ? (
+                  <Text style={styles.routineDescription}>{routine.description}</Text>
+                ) : null}
 
-              {/* Exercises in Routine */}
-              <View style={styles.exerciseList}>
-                {(routine.exercises || []).map((re, idx) => (
-                  <View key={idx} style={styles.exerciseRow}>
-                    <Text style={styles.exerciseBullet}>•</Text>
-                    <Text style={styles.exerciseNameText}>{re.exercise?.name || 'Exercise'}</Text>
-                    <Text style={styles.exerciseSetsText}>
-                      {re.targetSets} sets • {re.targetRepsMin}-{re.targetRepsMax} reps
-                    </Text>
-                  </View>
-                ))}
-              </View>
-
-              {/* Action Buttons */}
-              <View style={styles.cardActions}>
-                <TouchableOpacity
-                  style={styles.actionIconBtn}
-                  onPress={() => navigation.navigate('RoutineEditor', { routineId: routine.id })}
-                >
-                  <Edit3 size={16} color={Colors.textSecondary} />
-                  <Text style={styles.actionBtnText}>Edit</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.actionIconBtn}
-                  onPress={() => handleDeleteRoutine(routine)}
-                >
-                  <Trash2 size={16} color={Colors.danger} />
-                  <Text style={[styles.actionBtnText, { color: Colors.danger }]}>Delete</Text>
-                </TouchableOpacity>
-
-                <View style={{ flex: 1 }} />
-
-                <Button
-                  title="START LIFT"
-                  size="sm"
-                  icon={<Play size={14} color={Colors.buttonText} fill={Colors.buttonText} />}
-                  onPress={() => navigation.navigate('ActiveWorkout', { routineId: routine.id })}
-                />
-              </View>
-            </Card>
-          ))}
-        </ScrollView>
-      ) : (
-        /* History Log View */
-        <ScrollView style={styles.listWrapper} contentContainerStyle={styles.listContent}>
-          {logs.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <Dumbbell size={40} color={Colors.textMuted} />
-              <Text style={styles.emptyTitle}>No Workouts Completed Yet</Text>
-              <Text style={styles.emptySub}>
-                Start your first training session from the Today tab or Routine templates.
-              </Text>
-            </View>
-          ) : (
-            logs.map((log) => {
-              const formattedDate = new Date(log.startTime).toLocaleDateString('en-US', {
-                weekday: 'short',
-                month: 'short',
-                day: 'numeric',
-              });
-
-              return (
-                <Card key={log.id} style={styles.historyCard}>
-                  <View style={styles.historyTop}>
-                    <Text style={styles.historyTitle}>{log.name}</Text>
-                    <Text style={styles.historyDate}>{formattedDate}</Text>
-                  </View>
-
-                  <View style={styles.historyStatsRow}>
-                    <View style={styles.statBox}>
-                      <Clock size={14} color={Colors.primary} />
-                      <Text style={styles.statVal}>{log.durationMinutes} mins</Text>
-                    </View>
-                    <View style={styles.statBox}>
-                      <Zap size={14} color={Colors.primary} />
-                      <Text style={styles.statVal}>{Math.round(log.totalVolume)} kg vol</Text>
-                    </View>
-                    <View style={styles.statBox}>
-                      <Dumbbell size={14} color={Colors.primary} />
-                      <Text style={styles.statVal}>{log.totalSets} sets</Text>
-                    </View>
-                    {log.prCount > 0 ? (
-                      <View style={[styles.statBox, styles.statBoxPR]}>
-                        <Award size={14} color={Colors.gold} />
-                        <Text style={[styles.statVal, { color: Colors.gold }]}>{log.prCount} PRs</Text>
-                      </View>
-                    ) : null}
-                  </View>
-
-                  {/* Summary of performed sets */}
-                  <View style={styles.historySetsPreview}>
-                    {(log.sets || []).slice(0, 4).map((s, idx) => (
-                      <Text key={idx} style={styles.historySetItemText}>
-                        Set {s.setNumber}: {s.weight} kg × {s.reps} reps {s.isPr ? '🏆' : ''}
+                <View style={styles.exerciseList}>
+                  {(routine.exercises || []).map((re, idx) => (
+                    <View key={idx} style={styles.exerciseRow}>
+                      <Text style={styles.exerciseBullet}>•</Text>
+                      <Text style={styles.exerciseNameText} numberOfLines={1}>
+                        {re.exercise?.name || re.exerciseId}
                       </Text>
-                    ))}
-                    {(log.sets?.length || 0) > 4 ? (
-                      <Text style={styles.historyMoreSetsText}>
-                        + {(log.sets?.length || 0) - 4} more sets
+                      <Text style={styles.exerciseSetsText}>
+                        {re.targetSets}×{re.targetRepsMin}-{re.targetRepsMax} · {formatRestShort(re.restSeconds)}
                       </Text>
-                    ) : null}
-                  </View>
-                </Card>
-              );
-            })
-          )}
+                    </View>
+                  ))}
+                </View>
+
+                <View style={styles.cardActions}>
+                  <TouchableOpacity
+                    style={styles.actionIconBtn}
+                    onPress={() => navigation.navigate('RoutineEditor', { routineId: routine.id })}
+                  >
+                    <Edit3 size={15} color={Colors.textSecondary} />
+                    <Text style={styles.actionBtnText}>Edit</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.actionIconBtn}
+                    onPress={() => setDeleteTarget(routine)}
+                  >
+                    <Trash2 size={15} color={Colors.danger} />
+                    <Text style={[styles.actionBtnText, { color: Colors.danger }]}>Delete</Text>
+                  </TouchableOpacity>
+
+                  <View style={{ flex: 1 }} />
+
+                  <Button
+                    title="START"
+                    size="sm"
+                    icon={<Play size={13} color={Colors.buttonText} fill={Colors.buttonText} />}
+                    onPress={() => navigation.navigate('ActiveWorkout', { routineId: routine.id })}
+                  />
+                </View>
+              </Card>
+            );
+          })}
         </ScrollView>
       )}
+
+      {/* Delete Confirmation Modal */}
+      <Modal
+        visible={deleteTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDeleteTarget(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Delete Routine?</Text>
+              <TouchableOpacity onPress={() => setDeleteTarget(null)}>
+                <X size={20} color={Colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.modalSub}>
+              Remove "{deleteTarget?.name}" from your active routines? Past workout history will still be preserved.
+            </Text>
+            <View style={styles.modalBtns}>
+              <Button
+                title="Cancel"
+                variant="secondary"
+                size="sm"
+                onPress={() => setDeleteTarget(null)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Delete"
+                variant="danger"
+                size="sm"
+                onPress={handleConfirmDelete}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -237,14 +297,14 @@ const styles = StyleSheet.create({
   tabBtn: {
     flex: 1,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: Colors.cardElevated,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: Colors.cardBorder,
   },
   tabBtnActive: {
-    backgroundColor: 'rgba(255, 59, 48, 0.18)',
+    backgroundColor: Colors.primarySoft,
     borderColor: Colors.primary,
   },
   tabText: {
@@ -261,35 +321,78 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 20,
-    paddingBottom: 40,
+    paddingBottom: 110,
     gap: 14,
+  },
+  planCard: {
+    padding: 16,
+    gap: 12,
+  },
+  planHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  planIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: Colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  planLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Colors.primary,
+    letterSpacing: 0.8,
+  },
+  planName: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: Colors.text,
+  },
+  planMeta: {
+    fontSize: 11,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  planActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  exportStatus: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.primary,
+    textAlign: 'center',
   },
   createCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
     backgroundColor: Colors.cardElevated,
     borderRadius: 14,
-    padding: 16,
+    padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(255, 59, 48, 0.4)',
+    borderColor: Colors.primaryBorder,
     borderStyle: 'dashed',
   },
   createIconWrapper: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: 10,
-    backgroundColor: 'rgba(255, 59, 48, 0.15)',
+    backgroundColor: Colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   createTitle: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '800',
     color: Colors.text,
   },
   createSub: {
-    fontSize: 12,
+    fontSize: 11,
     color: Colors.textSecondary,
     marginTop: 2,
   },
@@ -322,13 +425,13 @@ const styles = StyleSheet.create({
   routineDescription: {
     fontSize: 12,
     color: Colors.textSecondary,
-    marginBottom: 12,
+    marginBottom: 10,
   },
   exerciseList: {
     backgroundColor: Colors.cardElevated,
     borderRadius: 10,
     padding: 10,
-    marginBottom: 14,
+    marginBottom: 12,
     gap: 6,
   },
   exerciseRow: {
@@ -353,15 +456,15 @@ const styles = StyleSheet.create({
   cardActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   actionIconBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingVertical: 6,
-    paddingHorizontal: 8,
-    borderRadius: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
     backgroundColor: Colors.cardElevated,
   },
   actionBtnText: {
@@ -369,80 +472,41 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.textSecondary,
   },
-  historyCard: {
-    padding: 16,
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.82)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
   },
-  historyTop: {
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: Colors.card,
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    gap: 12,
+  },
+  modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
   },
-  historyTitle: {
+  modalTitle: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '900',
     color: Colors.text,
   },
-  historyDate: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    fontWeight: '600',
-  },
-  historyStatsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 12,
-  },
-  statBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.cardElevated,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 6,
-  },
-  statBoxPR: {
-    backgroundColor: 'rgba(255, 214, 10, 0.15)',
-  },
-  statVal: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  historySetsPreview: {
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 8,
-    padding: 8,
-    gap: 4,
-  },
-  historySetItemText: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    fontWeight: '600',
-  },
-  historyMoreSetsText: {
-    fontSize: 11,
-    color: Colors.primary,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 60,
-    gap: 10,
-  },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-  emptySub: {
+  modalSub: {
     fontSize: 13,
     color: Colors.textSecondary,
-    textAlign: 'center',
-    paddingHorizontal: 30,
+    lineHeight: 19,
+  },
+  modalBtns: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
   },
 });

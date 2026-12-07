@@ -1,0 +1,745 @@
+{
+  "$schema": "./berzerk-plan.schema.json",
+  "formatVersion": 1,
+  "plan": {
+    "id": "program-4",
+    "name": "Snowman – Program 4",
+    "notes": "6-day Push/Pull/Legs rotation followed by 1 rest day. Working sets only. Rest chart: 3-8 reps -> 3m, 8-12 -> 2m, 12-15 -> 90s, 15+ -> 1m."
+  },
+  "cycle": [
+    "pull-a",
+    "legs-a",
+    "push-a",
+    "pull-b",
+    "legs-b",
+    "push-b",
+    "rest"
+  ],
+  "restRules": {
+    "byReps": [
+      { "upToReps": 8, "seconds": 180 },
+      { "upToReps": 12, "seconds": 120 },
+      { "upToReps": 15, "seconds": 90 },
+      { "upToReps": 999, "seconds": 60 }
+    ]
+  },
+  "deloads": [],
+  "exercises": [
+    {
+      "id": "weighted-pull-ups",
+      "name": "Weighted Pull-ups",
+      "muscle": "Back",
+      "equipment": "Bodyweight",
+      "movementPattern": "Vertical Pull",
+      "secondaryMuscles": "Biceps, Forearms"
+    },
+    {
+      "id": "bent-over-barbell-row",
+      "name": "Bent Over Barbell Rows",
+      "muscle": "Back",
+      "equipment": "Barbell",
+      "movementPattern": "Horizontal Pull",
+      "secondaryMuscles": "Biceps, Rear Delts, Core"
+    },
+    {
+      "id": "dumbbell-side-lateral-raise",
+      "name": "Dumbbell Side Lateral Raises",
+      "muscle": "Shoulders",
+      "equipment": "Dumbbell",
+      "movementPattern": "Isolation",
+      "secondaryMuscles": "Traps"
+    },
+    {
+      "id": "barbell-shrugs",
+      "name": "Barbell Shrugs",
+      "muscle": "Back",
+      "equipment": "Barbell",
+      "movementPattern": "Isolation",
+      "secondaryMuscles": "Traps, Forearms"
+    },
+    {
+      "id": "machine-rear-delt-fly",
+      "name": "Machine Rear Delt Flyes",
+      "muscle": "Shoulders",
+      "equipment": "Machine",
+      "movementPattern": "Isolation",
+      "secondaryMuscles": "Upper Back"
+    },
+    {
+      "id": "cable-bicep-curl",
+      "name": "Cable Bicep Curls",
+      "muscle": "Biceps",
+      "equipment": "Cable",
+      "movementPattern": "Isolation",
+      "secondaryMuscles": "Forearms"
+    },
+    {
+      "id": "single-arm-db-hammer-preacher-curl",
+      "name": "Single Arm DB Hammer Preacher Curls",
+      "muscle": "Biceps",
+      "equipment": "Dumbbell",
+      "movementPattern": "Isolation",
+      "secondaryMuscles": "Brachialis, Forearms"
+    },
+    {
+      "id": "pull-ups-max",
+      "name": "Pull-ups (Max Reps)",
+      "muscle": "Back",
+      "equipment": "Bodyweight",
+      "movementPattern": "Vertical Pull",
+      "secondaryMuscles": "Biceps, Core"
+    },
+    {
+      "id": "barbell-back-squat",
+      "name": "Barbell Back Squats",
+      "muscle": "Quadriceps",
+      "equipment": "Barbell",
+      "movementPattern": "Squat",
+      "secondaryMuscles": "Glutes, Hamstrings, Core"
+    },
+    {
+      "id": "hip-thrust",
+      "name": "Barbell / Machine Hip-thrusts",
+      "muscle": "Glutes",
+      "equipment": "Barbell",
+      "movementPattern": "Hinge",
+      "secondaryMuscles": "Hamstrings"
+    },
+    {
+      "id": "leg-press",
+      "name": "Leg Press",
+      "muscle": "Quadriceps",
+      "equipment": "Machine",
+      "movementPattern": "Squat",
+      "secondaryMuscles": "Glutes, Hamstrings"
+    },
+    {
+      "id": "leg-press-calf-raise",
+      "name": "Leg Press Calf Raises",
+      "muscle": "Calves",
+      "equipment": "Machine",
+      "movementPattern": "Isolation"
+    },
+    {
+      "id": "lying-hamstring-curl",
+      "name": "Lying Hamstring Curls",
+      "muscle": "Hamstrings",
+      "equipment": "Machine",
+      "movementPattern": "Isolation"
+    },
+    {
+      "id": "weighted-dips",
+      "name": "Weighted Dips",
+      "muscle": "Chest",
+      "equipment": "Bodyweight",
+      "movementPattern": "Vertical Push",
+      "secondaryMuscles": "Triceps, Front Delts"
+    },
+    {
+      "id": "paused-barbell-bench-press",
+      "name": "Paused Barbell Bench Press",
+      "muscle": "Chest",
+      "equipment": "Barbell",
+      "movementPattern": "Horizontal Push",
+      "secondaryMuscles": "Triceps, Front Delts"
+    },
+    {
+      "id": "single-arm-machine-chest-fly",
+      "name": "Single Arm Seated Machine Chest Flyes",
+      "muscle": "Chest",
+      "equipment": "Machine",
+      "movementPattern": "Isolation",
+      "secondaryMuscles": "Front Delts"
+    },
+    {
+      "id": "seated-ez-bar-overhead-extension",
+      "name": "Seated EZ Bar Overhead Extension",
+      "muscle": "Triceps",
+      "equipment": "EZ Bar",
+      "movementPattern": "Isolation"
+    },
+    {
+      "id": "cable-lateral-raise",
+      "name": "Cable Lateral Raises",
+      "muscle": "Shoulders",
+      "equipment": "Cable",
+      "movementPattern": "Isolation"
+    },
+    {
+      "id": "single-arm-cable-rear-delt-fly",
+      "name": "Single Arm Cable Rear Delt Flyes",
+      "muscle": "Shoulders",
+      "equipment": "Cable",
+      "movementPattern": "Isolation"
+    },
+    {
+      "id": "pendlay-row",
+      "name": "Pendlay Rows",
+      "muscle": "Back",
+      "equipment": "Barbell",
+      "movementPattern": "Horizontal Pull",
+      "secondaryMuscles": "Lats, Rear Delts, Biceps"
+    },
+    {
+      "id": "paused-pull-ups",
+      "name": "Paused Pull-ups",
+      "muscle": "Back",
+      "equipment": "Bodyweight",
+      "movementPattern": "Vertical Pull",
+      "secondaryMuscles": "Biceps, Forearms"
+    },
+    {
+      "id": "one-arm-half-kneeling-lat-pulldown",
+      "name": "One Arm Half-Kneeling Lat Pulldowns",
+      "muscle": "Back",
+      "equipment": "Cable",
+      "movementPattern": "Vertical Pull",
+      "secondaryMuscles": "Biceps"
+    },
+    {
+      "id": "ez-bar-bicep-curl",
+      "name": "EZ Bar / Free Weight Bicep Curls",
+      "muscle": "Biceps",
+      "equipment": "EZ Bar",
+      "movementPattern": "Isolation",
+      "secondaryMuscles": "Forearms"
+    },
+    {
+      "id": "dumbbell-bulgarian-split-squat",
+      "name": "Dumbbell Bulgarian Split Squats",
+      "muscle": "Quadriceps",
+      "equipment": "Dumbbell",
+      "movementPattern": "Lunge",
+      "secondaryMuscles": "Glutes"
+    },
+    {
+      "id": "barbell-rdl",
+      "name": "Barbell RDLs",
+      "muscle": "Hamstrings",
+      "equipment": "Barbell",
+      "movementPattern": "Hinge",
+      "secondaryMuscles": "Glutes, Lower Back"
+    },
+    {
+      "id": "sissy-squats",
+      "name": "Sissy Squats",
+      "muscle": "Quadriceps",
+      "equipment": "Smith Machine",
+      "movementPattern": "Squat"
+    },
+    {
+      "id": "machine-calf-raise",
+      "name": "Machine Calf Raises",
+      "muscle": "Calves",
+      "equipment": "Machine",
+      "movementPattern": "Isolation"
+    },
+    {
+      "id": "barbell-bench-press",
+      "name": "BB Bench Press",
+      "muscle": "Chest",
+      "equipment": "Barbell",
+      "movementPattern": "Horizontal Push",
+      "secondaryMuscles": "Triceps, Front Delts"
+    },
+    {
+      "id": "paused-incline-barbell-bench-press",
+      "name": "Paused Barbell Incline Bench Press",
+      "muscle": "Chest",
+      "equipment": "Barbell",
+      "movementPattern": "Horizontal Push",
+      "secondaryMuscles": "Upper Chest, Triceps, Front Delts"
+    },
+    {
+      "id": "paused-weighted-dips",
+      "name": "Paused Weighted Dips",
+      "muscle": "Chest",
+      "equipment": "Bodyweight",
+      "movementPattern": "Vertical Push",
+      "secondaryMuscles": "Triceps, Front Delts"
+    },
+    {
+      "id": "straight-rod-tricep-pushdown",
+      "name": "Straight Rod Tricep Pushdowns",
+      "muscle": "Triceps",
+      "equipment": "Cable",
+      "movementPattern": "Isolation"
+    },
+    {
+      "id": "single-arm-cable-tricep-overhead-extension",
+      "name": "Single Arm Cable Tricep Overhead Extensions",
+      "muscle": "Triceps",
+      "equipment": "Cable",
+      "movementPattern": "Isolation"
+    }
+  ],
+  "days": [
+    {
+      "id": "pull-a",
+      "name": "Pull A",
+      "description": "Weighted pull-ups, heavy barbell rows, lateral/rear delts, traps & biceps",
+      "exercises": [
+        {
+          "exerciseId": "weighted-pull-ups",
+          "model": "RPE Model",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": 3 },
+            { "reps": 5 },
+            { "reps": 7 }
+          ],
+          "notes": "Working sets follow descending RPT-style reps (3, 5, 7). Progression: +1.25kg if 1-2 reps in tank, +2.5kg if 3-4 reps in tank, else keep same."
+        },
+        {
+          "exerciseId": "bent-over-barbell-row",
+          "model": "Double Progression",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": [8, 11] },
+            { "reps": [10, 14] },
+            { "reps": [10, 14] }
+          ],
+          "notes": "Start at lower limit of rep range. Aim for more reps each session. Increase weight by 5kg once you hit the upper limit on all working sets."
+        },
+        {
+          "exerciseId": "dumbbell-side-lateral-raise",
+          "model": "4 sets · (12-18) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 18] },
+            { "reps": [12, 18] },
+            { "reps": [12, 18] }
+          ],
+          "notes": "Feel side delt contraction at top. Set 4 is a back-off set to failure. Increase weight once you hit 18 reps on sets 2 & 3."
+        },
+        {
+          "exerciseId": "barbell-shrugs",
+          "model": "4 sets · (12-16) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 16] },
+            { "reps": [12, 16] },
+            { "reps": [12, 16] }
+          ],
+          "notes": "Slow negatives, pause at bottom, feel contraction at top. Increase weight once you get 16 reps on sets 2 & 3."
+        },
+        {
+          "exerciseId": "machine-rear-delt-fly",
+          "model": "4 sets · (14-20) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 14 },
+            { "reps": [14, 20] },
+            { "reps": [14, 20] },
+            { "reps": [14, 20] }
+          ],
+          "notes": "Increase weight once you hit 20 reps on sets 3 & 4."
+        },
+        {
+          "exerciseId": "cable-bicep-curl",
+          "model": "Paired 6.1 · (12-16) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 16] },
+            { "reps": [12, 16] }
+          ],
+          "notes": "6.1 Paired with Single Arm DB Hammer Preacher Curls (6.2). Slow negatives, pause at bottom, squeeze at top."
+        },
+        {
+          "exerciseId": "single-arm-db-hammer-preacher-curl",
+          "model": "Paired 6.2 · (12-16) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 16] },
+            { "reps": [12, 16] }
+          ],
+          "notes": "6.2 Paired with Cable Bicep Curls (6.1). Slight pause at bottom; push sets 2 & 3 to complete contractile failure."
+        }
+      ]
+    },
+    {
+      "id": "legs-a",
+      "name": "Legs A",
+      "description": "Pull-up max test, back squats, hip thrusts, leg press, calves & hamstring curls",
+      "exercises": [
+        {
+          "exerciseId": "pull-ups-max",
+          "model": "Max Reps · 0 RIR",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": 10 }
+          ],
+          "notes": "Test maximum reps in one stretch with 10/10 effort (0 RIR). Aim to add 1-2+ reps weekly."
+        },
+        {
+          "exerciseId": "barbell-back-squat",
+          "model": "RPE Model",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": [3, 4] },
+            { "reps": [5, 6] },
+            { "reps": [5, 6] }
+          ],
+          "notes": "Progression: +2.5kg if 1-2 reps in tank, +5kg if 3-4 reps in tank."
+        },
+        {
+          "exerciseId": "hip-thrust",
+          "model": "3 sets · (10-12) reps",
+          "restSeconds": 120,
+          "sets": [
+            { "reps": [10, 12] },
+            { "reps": [10, 12] },
+            { "reps": [10, 12] }
+          ],
+          "notes": "3 working sets of 10-12. Add +2.5kg if 1-2 RIR, +5kg if 3-4 RIR."
+        },
+        {
+          "exerciseId": "leg-press",
+          "model": "3 sets · (10-16) reps",
+          "restSeconds": 120,
+          "sets": [
+            { "reps": 10 },
+            { "reps": [10, 16] },
+            { "reps": [10, 16] }
+          ],
+          "notes": "1 second pause at the bottom on each rep. Aim to beat reps on set 2 each session."
+        },
+        {
+          "exerciseId": "leg-press-calf-raise",
+          "model": "3 sets · (12-20) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 20] },
+            { "reps": [12, 20] }
+          ],
+          "notes": "Set 1: 12 clean reps. Sets 2 & 3: push to failure for 12+ reps. Increase weight once you hit 20 reps on sets 2 & 3."
+        },
+        {
+          "exerciseId": "lying-hamstring-curl",
+          "model": "4 sets · (12-15) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 15] },
+            { "reps": [12, 15] },
+            { "reps": [12, 15] }
+          ],
+          "notes": "Slow negatives, pause at bottom, squeeze at top. Aim for +1 rep on sets 2 & 3 vs last session. Set 4 is a back-off set to failure."
+        }
+      ]
+    },
+    {
+      "id": "push-a",
+      "name": "Push A",
+      "description": "Weighted dips + AMRAP, paused barbell bench, chest flyes, triceps, lateral & rear delts",
+      "exercises": [
+        {
+          "exerciseId": "weighted-dips",
+          "model": "RPE Model + 5m AMRAP",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": [3, 4] },
+            { "reps": [5, 6] },
+            { "reps": [7, 9] },
+            { "reps": 25 }
+          ],
+          "notes": "Set 4: 5-minute BW AMRAP — accumulate as many BW dip reps as possible in 5 mins. +1.25kg if 1-2 RIR, +2.5kg if 3-4 RIR."
+        },
+        {
+          "exerciseId": "paused-barbell-bench-press",
+          "model": "Double Progression · (5-8) reps",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": 5 },
+            { "reps": [5, 8] },
+            { "reps": [5, 8] }
+          ],
+          "notes": "Working sets: pause 2 full seconds at the bottom on every rep. Increase weight by 5kg once you hit 8 reps on sets 2 & 3."
+        },
+        {
+          "exerciseId": "single-arm-machine-chest-fly",
+          "model": "3 sets · (14-20) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": [14, 18] },
+            { "reps": [14, 20] },
+            { "reps": [14, 20] }
+          ],
+          "notes": "Pause in the stretched position at the bottom. Push sets 2 & 3 to complete contractile failure. Increase weight at 20 reps on both sets 2 & 3."
+        },
+        {
+          "exerciseId": "seated-ez-bar-overhead-extension",
+          "model": "4 sets · (10-15) reps",
+          "restSeconds": 120,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 15] },
+            { "reps": [12, 15] },
+            { "reps": [12, 15] }
+          ],
+          "notes": "Slow negatives, pause at bottom, squeeze at top. Set 4 is a back-off set (-2.5 to -5kg) to failure. Increase weight at 15 reps on sets 2 & 3."
+        },
+        {
+          "exerciseId": "cable-lateral-raise",
+          "model": "3 sets · (12-18) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 14 },
+            { "reps": [14, 18] },
+            { "reps": [14, 18] }
+          ],
+          "notes": "Slow negatives, feel stretch at bottom. Increase weight every 3 weeks or sooner if you hit 18 reps on sets 2 & 3."
+        },
+        {
+          "exerciseId": "single-arm-cable-rear-delt-fly",
+          "model": "3 sets · (14-18) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 14 },
+            { "reps": [14, 18] },
+            { "reps": [14, 18] }
+          ],
+          "notes": "Increase weight every 3 weeks or sooner if you hit 18 reps on sets 2 & 3."
+        }
+      ]
+    },
+    {
+      "id": "pull-b",
+      "name": "Pull B",
+      "description": "Pendlay rows, paused pull-ups (technique), unilateral pulldowns, delts, shrugs & EZ curls",
+      "exercises": [
+        {
+          "exerciseId": "pendlay-row",
+          "model": "RPE Model · 3 × 6 reps",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": 6 },
+            { "reps": 6 },
+            { "reps": 6 }
+          ],
+          "notes": "Add +2.5kg if 1-2 RIR, +5kg if 3-4 RIR, else keep same."
+        },
+        {
+          "exerciseId": "paused-pull-ups",
+          "model": "Technique Day · 4 × 5 reps",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": 5 },
+            { "reps": 5 },
+            { "reps": 5 },
+            { "reps": 5 }
+          ],
+          "notes": "Pause chin above bar for 2 seconds on every rep; slow negatives. Rest 3-5 mins between working sets."
+        },
+        {
+          "exerciseId": "one-arm-half-kneeling-lat-pulldown",
+          "model": "3 sets · (12-16) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 16] },
+            { "reps": [12, 16] }
+          ],
+          "notes": "Push sets 2 & 3 to complete contractile failure. Increase weight once you hit 16 reps on sets 2 & 3."
+        },
+        {
+          "exerciseId": "dumbbell-side-lateral-raise",
+          "model": "4 sets · (12-18) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 18] },
+            { "reps": [12, 18] },
+            { "reps": [12, 18] }
+          ],
+          "notes": "Set 4 is a back-off set to failure. Increase weight once you get 18 reps on sets 2 & 3."
+        },
+        {
+          "exerciseId": "barbell-shrugs",
+          "model": "4 sets · (12-16) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 16] },
+            { "reps": [12, 16] },
+            { "reps": [12, 16] }
+          ],
+          "notes": "Slow negatives, pause at bottom, squeeze at top. Increase weight at 16 reps on sets 2 & 3."
+        },
+        {
+          "exerciseId": "machine-rear-delt-fly",
+          "model": "4 sets · (14-20) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 14 },
+            { "reps": [14, 20] },
+            { "reps": [14, 20] },
+            { "reps": [14, 20] }
+          ],
+          "notes": "Increase weight at 20 reps on sets 3 & 4."
+        },
+        {
+          "exerciseId": "ez-bar-bicep-curl",
+          "model": "4 sets · (14-18) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 14 },
+            { "reps": [14, 18] },
+            { "reps": [14, 18] },
+            { "reps": [14, 18] }
+          ],
+          "notes": "Slow negatives, pause at bottom, squeeze at top. Set 4 is a back-off set to absolute failure. Increase weight at 18 reps on sets 2 & 3."
+        }
+      ]
+    },
+    {
+      "id": "legs-b",
+      "name": "Legs B",
+      "description": "Pull-up max test, Bulgarian split squats (RPT), RDLs, sissy squats, hamstring curls & calves",
+      "exercises": [
+        {
+          "exerciseId": "pull-ups-max",
+          "model": "Max Reps · 0 RIR",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": 10 }
+          ],
+          "notes": "Test maximum reps in one stretch with 10/10 effort (0 RIR). Aim to add 1-2+ reps weekly."
+        },
+        {
+          "exerciseId": "dumbbell-bulgarian-split-squat",
+          "model": "RPT Model · (4-6, 6-8, 8-10)",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": [4, 6] },
+            { "reps": [6, 8] },
+            { "reps": [8, 10] }
+          ],
+          "notes": "Straps allowed on all sets. Increase weight by +2.5kg when hitting target top reps (5/7/9) and restart at bottom of rep range."
+        },
+        {
+          "exerciseId": "barbell-rdl",
+          "model": "RPE Model · 3 × (8-10) reps",
+          "restSeconds": 120,
+          "sets": [
+            { "reps": [8, 10] },
+            { "reps": [8, 10] },
+            { "reps": [8, 10] }
+          ],
+          "notes": "Add +2.5kg if 1-2 RIR (or push for more reps), +5kg if 3-4 RIR."
+        },
+        {
+          "exerciseId": "sissy-squats",
+          "model": "3 sets · 2 to failure",
+          "restSeconds": 120,
+          "sets": [
+            { "reps": [10, 15] },
+            { "reps": [10, 15] },
+            { "reps": [10, 15] }
+          ],
+          "notes": "Use Smith machine for assistance. Set 1: 1-2 RIR. Sets 2 & 3: complete contractile failure (0 RIR), maximizing reps in the stretched position."
+        },
+        {
+          "exerciseId": "lying-hamstring-curl",
+          "model": "3 sets · (12-15) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 15] },
+            { "reps": [12, 15] }
+          ],
+          "notes": "Slow negatives, pause at bottom, squeeze at top. Aim for +1 rep on sets 2 & 3 vs previous session."
+        },
+        {
+          "exerciseId": "machine-calf-raise",
+          "model": "3 sets · (12-20) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 20] },
+            { "reps": [12, 20] }
+          ],
+          "notes": "Set 1: 12 clean reps. Sets 2 & 3: push to failure for 12+ reps. Increase weight once you get 20 reps on sets 2 & 3."
+        }
+      ]
+    },
+    {
+      "id": "push-b",
+      "name": "Push B",
+      "description": "Heavy RPT bench press, paused incline bench, paused dips, lateral raises & triceps",
+      "exercises": [
+        {
+          "exerciseId": "barbell-bench-press",
+          "model": "Modified RPT · (3, 5, 7)",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": [3, 5] },
+            { "reps": [5, 7] },
+            { "reps": [7, 9] }
+          ],
+          "notes": "Aim to increase reps weekly; add +5kg per set once hitting top of rep range (5 / 7 / 9) and restart at lower end."
+        },
+        {
+          "exerciseId": "paused-incline-barbell-bench-press",
+          "model": "RPE Model · 3 × 6 reps",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": 6 },
+            { "reps": 6 },
+            { "reps": 6 }
+          ],
+          "notes": "Add +2.5kg if 1-2 RIR, +5kg if 3-4 RIR, else keep same."
+        },
+        {
+          "exerciseId": "paused-weighted-dips",
+          "model": "RPE Model · 3 × (5-8) reps",
+          "restSeconds": 180,
+          "sets": [
+            { "reps": [5, 8] },
+            { "reps": [5, 8] },
+            { "reps": [5, 8] }
+          ],
+          "notes": "Pause at the bottom of each rep. Add +2.5kg if 1-2 RIR, +5kg if 3-4 RIR, else keep same."
+        },
+        {
+          "exerciseId": "cable-lateral-raise",
+          "model": "3 sets · (12-18) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 14 },
+            { "reps": [14, 18] },
+            { "reps": [14, 18] }
+          ],
+          "notes": "Slow negatives, feel stretch at bottom. Increase weight every 3 weeks or sooner if you get 18 reps on sets 2 & 3."
+        },
+        {
+          "exerciseId": "straight-rod-tricep-pushdown",
+          "model": "3 sets · (12-18) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": 12 },
+            { "reps": [12, 18] },
+            { "reps": [12, 18] }
+          ],
+          "notes": "Increase weight once you get 16 & 18 reps on sets 2 & 3 respectively."
+        },
+        {
+          "exerciseId": "single-arm-cable-tricep-overhead-extension",
+          "model": "3 sets · (12-18) reps",
+          "restSeconds": 90,
+          "sets": [
+            { "reps": [12, 16] },
+            { "reps": [12, 18] },
+            { "reps": [12, 18] }
+          ],
+          "notes": "Set 1: 12 clean reps (up to 16 over time). Push sets 2 & 3 to complete contractile failure. Increase weight at 18 reps on both sets 2 & 3."
+        }
+      ]
+    }
+  ]
+}

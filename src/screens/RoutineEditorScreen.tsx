@@ -1,30 +1,45 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Alert, Modal, FlatList } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TextInput,
+  TouchableOpacity,
+  Modal,
+  FlatList,
+} from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { Save, Plus, Trash2, ArrowLeft, Dumbbell, Clock, Flame, ChevronDown, Check, Search, X } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Save, Plus, Trash2, ArrowLeft, Check, Search, X } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
-import { Header } from '../components/Header';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
-import { Badge } from '../components/Badge';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
-import { Exercise, RoutineExercise, Routine } from '../types';
+import { CycleRepository } from '../database/repositories/cycleRepository';
+import { formatRestShort, resolveRestSeconds } from '../utils/restRules';
+import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
+import { Exercise, RestRules, RoutineExercise, RoutineSet } from '../types';
+
+interface EditableRoutineExercise extends Omit<RoutineExercise, 'id' | 'routineId'> {
+  exercise?: Exercise;
+  sets?: RoutineSet[];
+}
 
 export const RoutineEditorScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const routineId = route.params?.routineId;
+  const insets = useSafeAreaInsets();
+  const routineId: string | undefined = route.params?.routineId;
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [targetSplit, setTargetSplit] = useState('Full Body');
-  const [colorHex, setColorHex] = useState('#FF3B30');
-  const [routineExercises, setRoutineExercises] = useState<
-    (Omit<RoutineExercise, 'id' | 'routineId'> & { exercise?: Exercise })[]
-  >([]);
+  const [colorHex, setColorHex] = useState(Colors.primary);
+  const [routineExercises, setRoutineExercises] = useState<EditableRoutineExercise[]>([]);
+  const [restRules, setRestRules] = useState<RestRules | undefined>(undefined);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Exercise Picker Modal state
   const [pickerVisible, setPickerVisible] = useState(false);
   const [allExercises, setAllExercises] = useState<Exercise[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -34,16 +49,19 @@ export const RoutineEditorScreen: React.FC = () => {
   }, [routineId]);
 
   const loadData = async () => {
-    const exercises = await ExerciseRepository.getAll();
+    const [exercises, rules] = await Promise.all([
+      ExerciseRepository.getAll(),
+      CycleRepository.getRestRules(),
+    ]);
     setAllExercises(exercises);
+    setRestRules(rules);
 
     if (routineId) {
       const routine = await RoutineRepository.getById(routineId);
       if (routine) {
         setName(routine.name);
         setDescription(routine.description || '');
-        setTargetSplit(routine.targetSplit || 'Full Body');
-        setColorHex(routine.colorHex || '#FF3B30');
+        setColorHex(routine.colorHex || Colors.primary);
         setRoutineExercises(
           (routine.exercises || []).map((re) => ({
             exerciseId: re.exerciseId,
@@ -53,8 +71,10 @@ export const RoutineEditorScreen: React.FC = () => {
             targetRepsMax: re.targetRepsMax,
             targetRpe: re.targetRpe,
             restSeconds: re.restSeconds,
-            notes: re.notes,
+            model: re.model || '',
+            notes: re.notes || '',
             exercise: re.exercise,
+            sets: re.sets,
           }))
         );
       }
@@ -62,6 +82,7 @@ export const RoutineEditorScreen: React.FC = () => {
   };
 
   const handleAddExercise = (exercise: Exercise) => {
+    const defaultRest = resolveRestSeconds({ workingSetsMinReps: 8, restRules });
     setRoutineExercises((prev) => [
       ...prev,
       {
@@ -71,19 +92,21 @@ export const RoutineEditorScreen: React.FC = () => {
         targetRepsMin: 8,
         targetRepsMax: 12,
         targetRpe: 8,
-        restSeconds: 90,
+        restSeconds: defaultRest,
+        model: '',
         notes: '',
         exercise,
       },
     ]);
     setPickerVisible(false);
+    setSearchQuery('');
   };
 
   const handleRemoveExercise = (index: number) => {
     setRoutineExercises((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const updateExerciseParam = (index: number, field: string, value: any) => {
+  const updateExerciseParam = (index: number, field: keyof EditableRoutineExercise, value: any) => {
     setRoutineExercises((prev) => {
       const next = [...prev];
       next[index] = { ...next[index], [field]: value };
@@ -92,38 +115,64 @@ export const RoutineEditorScreen: React.FC = () => {
   };
 
   const handleSave = async () => {
+    setErrorMsg(null);
     if (!name.trim()) {
-      Alert.alert('Missing Name', 'Please provide a name for this routine template.');
+      setErrorMsg('Please enter a name for this routine.');
       return;
     }
     if (routineExercises.length === 0) {
-      Alert.alert('No Exercises', 'Please add at least one exercise to this routine.');
+      setErrorMsg('Please add at least one exercise to this routine.');
       return;
     }
 
+    const group = getGroupName(name);
+    const grpColor = getGroupStyle(group).color;
+
     await RoutineRepository.save({
       id: routineId,
-      name,
-      description,
-      targetSplit,
-      colorHex,
-      exercises: routineExercises.map((re, idx) => ({
-        exerciseId: re.exerciseId,
-        orderIndex: idx,
-        targetSets: Number(re.targetSets) || 3,
-        targetRepsMin: Number(re.targetRepsMin) || 8,
-        targetRepsMax: Number(re.targetRepsMax) || 12,
-        targetRpe: Number(re.targetRpe) || 8,
-        restSeconds: Number(re.restSeconds) || 90,
-        notes: re.notes || '',
-      })),
+      name: name.trim(),
+      description: description.trim(),
+      targetSplit: group,
+      colorHex: colorHex || grpColor,
+      exercises: routineExercises.map((re, idx) => {
+        const targetSets = Math.max(1, Number(re.targetSets) || 3);
+        const minR = Math.max(1, Number(re.targetRepsMin) || 8);
+        const maxR = Math.max(minR, Number(re.targetRepsMax) || minR);
+        const rest = Math.max(10, Number(re.restSeconds) || 90);
+
+        // Preserve existing explicit warm-up/working set structure when count matches
+        const existingWorking = (re.sets || []).filter((s) => s.setType !== 'W');
+        const keepExistingSets =
+          re.sets && re.sets.length > 0 && existingWorking.length === targetSets;
+
+        return {
+          exerciseId: re.exerciseId,
+          orderIndex: idx,
+          targetSets,
+          targetRepsMin: minR,
+          targetRepsMax: maxR,
+          targetRpe: Number(re.targetRpe) || 8,
+          restSeconds: rest,
+          model: re.model?.trim() || undefined,
+          notes: re.notes?.trim() || '',
+          sets: keepExistingSets
+            ? re.sets!.map((s, sIdx) => ({
+                setNumber: sIdx + 1,
+                setType: s.setType,
+                repsMin: s.setType === 'W' ? s.repsMin : minR,
+                repsMax: s.setType === 'W' ? s.repsMax : maxR,
+                weightKg: s.weightKg,
+              }))
+            : undefined,
+        };
+      }),
     });
 
     navigation.goBack();
   };
 
-  const splitOptions = ['Push', 'Pull', 'Legs', 'Upper', 'Lower', 'Full Body', 'Arms & Shoulders', 'Core & Cardio'];
-  const colorOptions = ['#FF3B30', '#FF9500', '#FFD60A', '#30D158', '#0A84FF', '#BF5AF2'];
+  const colorOptions = [Colors.primary, Colors.accent, Colors.peach, Colors.sky, Colors.success, Colors.warning];
+  const groupPreview = name.trim() ? getGroupName(name) : 'Workout';
 
   const filteredPickerExercises = allExercises.filter(
     (e) =>
@@ -133,34 +182,44 @@ export const RoutineEditorScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      {/* Top Bar */}
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}>
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
           <ArrowLeft size={20} color={Colors.text} />
         </TouchableOpacity>
         <Text style={styles.screenTitle}>{routineId ? 'EDIT ROUTINE' : 'NEW ROUTINE'}</Text>
         <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-          <Save size={18} color={Colors.buttonText} />
+          <Save size={16} color={Colors.buttonText} />
           <Text style={styles.saveBtnText}>SAVE</Text>
         </TouchableOpacity>
       </View>
 
+      {errorMsg ? (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorText}>{errorMsg}</Text>
+          <TouchableOpacity onPress={() => setErrorMsg(null)}>
+            <X size={16} color={Colors.danger} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
       <ScrollView style={styles.formScroll} contentContainerStyle={styles.formContent}>
-        {/* Template Metadata */}
         <Card style={styles.sectionCard}>
-          <Text style={styles.fieldLabel}>ROUTINE NAME</Text>
+          <View style={styles.labelRow}>
+            <Text style={styles.fieldLabel}>ROUTINE NAME</Text>
+            <Text style={styles.groupPreview}>Home chip: {groupPreview}</Text>
+          </View>
           <TextInput
             style={styles.textInput}
-            placeholder="e.g. Heavy Push Day (Chest & Delts)"
+            placeholder="e.g. Push B or Upper A"
             placeholderTextColor={Colors.textMuted}
             value={name}
             onChangeText={setName}
           />
 
-          <Text style={styles.fieldLabel}>DESCRIPTION & GOALS</Text>
+          <Text style={styles.fieldLabel}>DESCRIPTION (OPTIONAL)</Text>
           <TextInput
             style={[styles.textInput, styles.textArea]}
-            placeholder="Focus on progressive overload on bench press and overhead lockout..."
+            placeholder="Focus or notes for this workout day..."
             placeholderTextColor={Colors.textMuted}
             multiline
             numberOfLines={2}
@@ -168,24 +227,7 @@ export const RoutineEditorScreen: React.FC = () => {
             onChangeText={setDescription}
           />
 
-          {/* Split Selection */}
-          <Text style={styles.fieldLabel}>TARGET SPLIT</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.splitRow}>
-            {splitOptions.map((opt) => (
-              <TouchableOpacity
-                key={opt}
-                style={[styles.splitChip, targetSplit === opt && styles.splitChipActive]}
-                onPress={() => setTargetSplit(opt)}
-              >
-                <Text style={[styles.splitChipText, targetSplit === opt && styles.splitChipTextActive]}>
-                  {opt}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-
-          {/* Color Picker */}
-          <Text style={styles.fieldLabel}>COLOR THEME</Text>
+          <Text style={styles.fieldLabel}>CARD COLOR</Text>
           <View style={styles.colorRow}>
             {colorOptions.map((c) => (
               <TouchableOpacity
@@ -193,13 +235,12 @@ export const RoutineEditorScreen: React.FC = () => {
                 style={[styles.colorCircle, { backgroundColor: c }, colorHex === c && styles.colorCircleSelected]}
                 onPress={() => setColorHex(c)}
               >
-                {colorHex === c ? <Check size={14} color="#000000" /> : null}
+                {colorHex === c ? <Check size={14} color={Colors.buttonText} /> : null}
               </TouchableOpacity>
             ))}
           </View>
         </Card>
 
-        {/* Exercises Section */}
         <View style={styles.exerciseSectionHeader}>
           <Text style={styles.sectionTitle}>EXERCISES ({routineExercises.length})</Text>
           <Button
@@ -217,15 +258,16 @@ export const RoutineEditorScreen: React.FC = () => {
                 <Text style={styles.exIndexText}>{index + 1}</Text>
               </View>
               <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text style={styles.exCardTitle}>{re.exercise?.name || 'Exercise'}</Text>
-                <Text style={styles.exCardCategory}>{re.exercise?.category} • {re.exercise?.equipment}</Text>
+                <Text style={styles.exCardTitle}>{re.exercise?.name || re.exerciseId}</Text>
+                <Text style={styles.exCardCategory}>
+                  {re.exercise?.category} • {re.exercise?.equipment}
+                </Text>
               </View>
               <TouchableOpacity onPress={() => handleRemoveExercise(index)} style={styles.deleteExBtn}>
                 <Trash2 size={16} color={Colors.danger} />
               </TouchableOpacity>
             </View>
 
-            {/* Target Parameters */}
             <View style={styles.paramsGrid}>
               <View style={styles.paramCol}>
                 <Text style={styles.paramLabel}>SETS</Text>
@@ -233,7 +275,7 @@ export const RoutineEditorScreen: React.FC = () => {
                   style={styles.paramInput}
                   keyboardType="numeric"
                   value={String(re.targetSets)}
-                  onChangeText={(val) => updateExerciseParam(index, 'targetSets', parseInt(val) || 0)}
+                  onChangeText={(val) => updateExerciseParam(index, 'targetSets', parseInt(val, 10) || 0)}
                 />
               </View>
 
@@ -243,7 +285,7 @@ export const RoutineEditorScreen: React.FC = () => {
                   style={styles.paramInput}
                   keyboardType="numeric"
                   value={String(re.targetRepsMin)}
-                  onChangeText={(val) => updateExerciseParam(index, 'targetRepsMin', parseInt(val) || 0)}
+                  onChangeText={(val) => updateExerciseParam(index, 'targetRepsMin', parseInt(val, 10) || 0)}
                 />
               </View>
 
@@ -253,25 +295,41 @@ export const RoutineEditorScreen: React.FC = () => {
                   style={styles.paramInput}
                   keyboardType="numeric"
                   value={String(re.targetRepsMax)}
-                  onChangeText={(val) => updateExerciseParam(index, 'targetRepsMax', parseInt(val) || 0)}
+                  onChangeText={(val) => updateExerciseParam(index, 'targetRepsMax', parseInt(val, 10) || 0)}
                 />
               </View>
 
               <View style={styles.paramCol}>
-                <Text style={styles.paramLabel}>REST (SEC)</Text>
+                <Text style={styles.paramLabel}>REST ({formatRestShort(re.restSeconds || 90)})</Text>
                 <TextInput
                   style={styles.paramInput}
                   keyboardType="numeric"
                   value={String(re.restSeconds)}
-                  onChangeText={(val) => updateExerciseParam(index, 'restSeconds', parseInt(val) || 0)}
+                  onChangeText={(val) => updateExerciseParam(index, 'restSeconds', parseInt(val, 10) || 0)}
                 />
               </View>
+            </View>
+
+            <View style={styles.extraFields}>
+              <TextInput
+                style={styles.subInput}
+                placeholder="Model label (e.g. Modified RPT, RPE Model)"
+                placeholderTextColor={Colors.textMuted}
+                value={re.model || ''}
+                onChangeText={(val) => updateExerciseParam(index, 'model', val)}
+              />
+              <TextInput
+                style={styles.subInput}
+                placeholder="Progression notes / cues..."
+                placeholderTextColor={Colors.textMuted}
+                value={re.notes || ''}
+                onChangeText={(val) => updateExerciseParam(index, 'notes', val)}
+              />
             </View>
           </Card>
         ))}
       </ScrollView>
 
-      {/* Exercise Picker Modal */}
       <Modal visible={pickerVisible} transparent animationType="slide" onRequestClose={() => setPickerVisible(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContainer}>
@@ -303,7 +361,7 @@ export const RoutineEditorScreen: React.FC = () => {
                   onPress={() => handleAddExercise(item)}
                   activeOpacity={0.7}
                 >
-                  <View>
+                  <View style={{ flex: 1 }}>
                     <Text style={styles.pickerItemName}>{item.name}</Text>
                     <Text style={styles.pickerItemSub}>
                       {item.category} • {item.equipment}
@@ -352,30 +410,55 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
     paddingVertical: 8,
     paddingHorizontal: 14,
-    borderRadius: 8,
+    borderRadius: 10,
   },
   saveBtnText: {
     color: Colors.buttonText,
     fontWeight: '800',
     fontSize: 13,
   },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255, 69, 58, 0.16)',
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.danger,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  errorText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.danger,
+  },
   formScroll: {
     flex: 1,
   },
   formContent: {
     padding: 20,
-    paddingBottom: 40,
+    paddingBottom: 50,
     gap: 16,
   },
   sectionCard: {
     padding: 16,
     gap: 12,
   },
+  labelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   fieldLabel: {
     fontSize: 11,
     fontWeight: '800',
     color: Colors.textSecondary,
     letterSpacing: 0.5,
+  },
+  groupPreview: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.primary,
   },
   textInput: {
     backgroundColor: Colors.inputBg,
@@ -391,29 +474,6 @@ const styles = StyleSheet.create({
   textArea: {
     height: 60,
     textAlignVertical: 'top',
-  },
-  splitRow: {
-    gap: 8,
-  },
-  splitChip: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-  },
-  splitChipActive: {
-    backgroundColor: 'rgba(255, 59, 48, 0.2)',
-    borderColor: Colors.primary,
-  },
-  splitChipText: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  splitChipTextActive: {
-    color: Colors.primary,
   },
   colorRow: {
     flexDirection: 'row',
@@ -434,7 +494,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 8,
+    marginTop: 4,
   },
   sectionTitle: {
     fontSize: 14,
@@ -444,17 +504,17 @@ const styles = StyleSheet.create({
   },
   exerciseCard: {
     padding: 14,
+    gap: 10,
   },
   exCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 12,
   },
   exIndexBadge: {
     width: 24,
     height: 24,
     borderRadius: 6,
-    backgroundColor: 'rgba(255, 59, 48, 0.15)',
+    backgroundColor: Colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -478,7 +538,7 @@ const styles = StyleSheet.create({
   },
   paramsGrid: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
   },
   paramCol: {
     flex: 1,
@@ -498,6 +558,19 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     textAlign: 'center',
+    borderWidth: 1,
+    borderColor: Colors.inputBorder,
+  },
+  extraFields: {
+    gap: 8,
+  },
+  subInput: {
+    backgroundColor: Colors.inputBg,
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    color: Colors.text,
+    fontSize: 12,
     borderWidth: 1,
     borderColor: Colors.inputBorder,
   },

@@ -1,0 +1,356 @@
+import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getDB, WEB_STORAGE_KEYS } from '../database/db';
+import { Exercise, PlanMeta, Routine, RoutineExercise, RoutineSet, WorkoutLog } from '../types';
+import { PlanFileV1 } from './planTypes';
+import { ExerciseRepository } from '../database/repositories/exerciseRepository';
+import { PlanRepository } from '../database/repositories/planRepository';
+import { RoutineRepository } from '../database/repositories/routineRepository';
+import { SettingsRepository } from '../database/repositories/settingsRepository';
+import { SETTINGS_KEYS } from '../database/repositories/cycleRepository';
+import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
+import { DEFAULT_REST_RULES, getMinWorkingReps, resolveRestSeconds } from '../utils/restRules';
+import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
+
+export interface ImportPreviewSummary {
+  planId: string;
+  planName: string;
+  isUpdate: boolean;
+  daysToAdd: string[];
+  daysToUpdate: string[];
+  daysToArchive: string[];
+  newExercisesCount: number;
+  updatedExercisesCount: number;
+  cycleLength: number;
+  restDaysInCycle: number;
+  deloadCount: number;
+}
+
+export async function previewImport(planFile: PlanFileV1): Promise<ImportPreviewSummary> {
+  const existingExercises = await ExerciseRepository.getAll();
+  const existingExIds = new Set(existingExercises.map((e) => e.id));
+
+  const activePlan = await PlanRepository.getActivePlan();
+  const isUpdate = activePlan?.id === planFile.plan.id;
+
+  const allRoutines = await RoutineRepository.getAll(true);
+  const activeRoutines = allRoutines.filter((r) => !r.isArchived);
+  const existingRoutineIds = new Set(allRoutines.map((r) => r.id));
+
+  const incomingDayIds = new Set(planFile.days.map((d) => d.id));
+  const daysToAdd: string[] = [];
+  const daysToUpdate: string[] = [];
+
+  for (const d of planFile.days) {
+    if (existingRoutineIds.has(d.id)) {
+      daysToUpdate.push(d.name);
+    } else {
+      daysToAdd.push(d.name);
+    }
+  }
+
+  const daysToArchive = activeRoutines
+    .filter((r) => !incomingDayIds.has(r.id))
+    .map((r) => r.name);
+
+  let newExercisesCount = 0;
+  let updatedExercisesCount = 0;
+  for (const ex of planFile.exercises) {
+    if (existingExIds.has(ex.id)) updatedExercisesCount++;
+    else newExercisesCount++;
+  }
+
+  const restDaysInCycle = planFile.cycle.filter((c) => c === 'rest').length;
+
+  return {
+    planId: planFile.plan.id,
+    planName: planFile.plan.name,
+    isUpdate,
+    daysToAdd,
+    daysToUpdate,
+    daysToArchive,
+    newExercisesCount,
+    updatedExercisesCount,
+    cycleLength: planFile.cycle.length,
+    restDaysInCycle,
+    deloadCount: planFile.deloads?.length || 0,
+  };
+}
+
+export async function applyImport(planFile: PlanFileV1): Promise<void> {
+  const now = new Date().toISOString();
+  const restRules = planFile.restRules || DEFAULT_REST_RULES;
+  const deloads = (planFile.deloads || []).map((d) => ({
+    from: d.from,
+    to: d.to,
+    setsMultiplier: d.setsMultiplier ?? 0.5,
+    weightMultiplier: d.weightMultiplier ?? 0.9,
+    note: d.note,
+  }));
+
+  const prevActivePlanId = await SettingsRepository.get(SETTINGS_KEYS.ACTIVE_PLAN_ID);
+  const prevPointerRaw = await SettingsRepository.get(SETTINGS_KEYS.CYCLE_POINTER);
+  const prevPointer = prevPointerRaw ? parseInt(prevPointerRaw, 10) : 0;
+
+  const incomingDayIds = new Set(planFile.days.map((d) => d.id));
+  const logs = await WorkoutLogRepository.getAll();
+  const loggedRoutineIds = new Set(logs.map((l) => l.routineId).filter(Boolean) as string[]);
+
+  const newPlanMeta: PlanMeta = {
+    id: planFile.plan.id,
+    name: planFile.plan.name,
+    startDate: planFile.plan.startDate,
+    endDate: planFile.plan.endDate,
+    durationWeeks: planFile.plan.durationWeeks,
+    notes: planFile.plan.notes,
+    isActive: true,
+    importedAt: now,
+  };
+
+  if (Platform.OS === 'web') {
+    // 1. Upsert exercises
+    const exJson = await AsyncStorage.getItem(WEB_STORAGE_KEYS.EXERCISES);
+    const exList: Exercise[] = exJson ? JSON.parse(exJson) : [];
+    const exMap = new Map(exList.map((e) => [e.id, e]));
+    for (const def of planFile.exercises) {
+      const existing = exMap.get(def.id);
+      exMap.set(def.id, {
+        id: def.id,
+        name: def.name,
+        category: def.muscle,
+        equipment: def.equipment,
+        secondaryMuscles: def.secondaryMuscles ?? existing?.secondaryMuscles,
+        movementPattern: def.movementPattern ?? existing?.movementPattern,
+        instructions: def.instructions ?? existing?.instructions,
+        isCustom: existing ? existing.isCustom : true,
+        createdAt: existing?.createdAt || now,
+      });
+    }
+    await AsyncStorage.setItem(WEB_STORAGE_KEYS.EXERCISES, JSON.stringify(Array.from(exMap.values())));
+
+    // 2. Upsert & archive routines
+    const rJson = await AsyncStorage.getItem(WEB_STORAGE_KEYS.ROUTINES);
+    let routines: Routine[] = rJson ? JSON.parse(rJson) : [];
+    // Remove unlogged routines that do not belong to any plan (legacy leftovers) or aren't in this import
+    routines = routines.filter((r) => {
+      if (incomingDayIds.has(r.id)) return true;
+      if (!r.planId && !loggedRoutineIds.has(r.id)) return false;
+      return true;
+    });
+    const rMap = new Map(routines.map((r) => [r.id, r]));
+
+    // Archive active routines not in incoming days
+    for (const [id, r] of rMap.entries()) {
+      if (!incomingDayIds.has(id)) {
+        rMap.set(id, { ...r, isArchived: true });
+      }
+    }
+
+    for (const day of planFile.days) {
+      const existing = rMap.get(day.id);
+      const group = getGroupName(day.name);
+      const groupStyle = getGroupStyle(group);
+
+      const routineExercises: RoutineExercise[] = day.exercises.map((exRef, exIdx) => {
+        const reId = `re_${day.id}_${exIdx}`;
+        const workingSpecs = exRef.sets.filter((s) => s.type !== 'W');
+        const effectiveSpecs = workingSpecs.length > 0 ? workingSpecs : exRef.sets;
+        const sets: RoutineSet[] = effectiveSpecs.map((s, sIdx) => {
+          const repsMin = Array.isArray(s.reps) ? s.reps[0] : s.reps;
+          const repsMax = Array.isArray(s.reps) ? s.reps[1] : s.reps;
+          return {
+            id: `rset_${reId}_${sIdx + 1}`,
+            routineExerciseId: reId,
+            setNumber: sIdx + 1,
+            setType: 'N',
+            repsMin,
+            repsMax,
+            weightKg: s.weightKg,
+          };
+        });
+        const minWorkingReps = getMinWorkingReps(sets);
+        const restSeconds = resolveRestSeconds({
+          explicitRestSeconds: exRef.restSeconds,
+          workingSetsMinReps: minWorkingReps,
+          restRules,
+        });
+
+        return {
+          id: reId,
+          routineId: day.id,
+          exerciseId: exRef.exerciseId,
+          orderIndex: exIdx,
+          targetSets: Math.max(1, sets.length),
+          targetRepsMin: Math.min(...sets.map((s) => s.repsMin)),
+          targetRepsMax: Math.max(...sets.map((s) => s.repsMax)),
+          restSeconds,
+          model: exRef.model,
+          notes: exRef.notes,
+          sets,
+        };
+      });
+
+      rMap.set(day.id, {
+        id: day.id,
+        planId: planFile.plan.id,
+        isArchived: false,
+        name: day.name,
+        description: day.description,
+        colorHex: groupStyle.color,
+        targetSplit: group,
+        createdAt: existing?.createdAt || now,
+        updatedAt: now,
+        exercises: routineExercises,
+      });
+    }
+
+    await AsyncStorage.setItem(WEB_STORAGE_KEYS.ROUTINES, JSON.stringify(Array.from(rMap.values())));
+  } else {
+    const db = getDB();
+    if (db) {
+      db.withTransactionSync(() => {
+        // 1. Upsert exercises
+        for (const def of planFile.exercises) {
+          const existing = db.getFirstSync<Exercise>(`SELECT * FROM exercises WHERE id = ?;`, [def.id]);
+          if (existing) {
+            db.runSync(
+              `UPDATE exercises SET name = ?, category = ?, equipment = ?,
+               secondaryMuscles = COALESCE(?, secondaryMuscles),
+               movementPattern = COALESCE(?, movementPattern),
+               instructions = COALESCE(?, instructions)
+               WHERE id = ?;`,
+              [
+                def.name,
+                def.muscle,
+                def.equipment,
+                def.secondaryMuscles || null,
+                def.movementPattern || null,
+                def.instructions || null,
+                def.id,
+              ]
+            );
+          } else {
+            db.runSync(
+              `INSERT INTO exercises (id, name, category, secondaryMuscles, movementPattern, equipment, instructions, isCustom, createdAt)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+              [
+                def.id,
+                def.name,
+                def.muscle,
+                def.secondaryMuscles || null,
+                def.movementPattern || null,
+                def.equipment,
+                def.instructions || null,
+                1,
+                now,
+              ]
+            );
+          }
+        }
+
+        // 2. Clean up unlogged planless routines and archive remaining ones not in incoming days
+        const existingRoutines = db.getAllSync<Routine>(`SELECT * FROM routines;`);
+        for (const r of existingRoutines) {
+          if (incomingDayIds.has(r.id)) continue;
+          if (!r.planId && !loggedRoutineIds.has(r.id)) {
+            db.runSync(`DELETE FROM routines WHERE id = ?;`, [r.id]);
+          } else {
+            db.runSync(`UPDATE routines SET isArchived = 1 WHERE id = ?;`, [r.id]);
+          }
+        }
+
+        // 3. Upsert days, routine_exercises, and routine_sets
+        for (const day of planFile.days) {
+          const existing = db.getFirstSync<Routine>(`SELECT * FROM routines WHERE id = ?;`, [day.id]);
+          const group = getGroupName(day.name);
+          const groupStyle = getGroupStyle(group);
+
+          db.runSync(
+            `INSERT OR REPLACE INTO routines (id, planId, isArchived, name, description, colorHex, targetSplit, createdAt, updatedAt)
+             VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?);`,
+            [
+              day.id,
+              planFile.plan.id,
+              day.name,
+              day.description || null,
+              groupStyle.color,
+              group,
+              existing?.createdAt || now,
+              now,
+            ]
+          );
+
+          db.runSync(`DELETE FROM routine_exercises WHERE routineId = ?;`, [day.id]);
+
+          day.exercises.forEach((exRef, exIdx) => {
+            const reId = `re_${day.id}_${exIdx}`;
+            const workingSpecs = exRef.sets.filter((s) => s.type !== 'W');
+            const effectiveSpecs = workingSpecs.length > 0 ? workingSpecs : exRef.sets;
+            const expandedSets = effectiveSpecs.map((s, sIdx) => ({
+              id: `rset_${reId}_${sIdx + 1}`,
+              setNumber: sIdx + 1,
+              setType: 'N' as const,
+              repsMin: Array.isArray(s.reps) ? s.reps[0] : s.reps,
+              repsMax: Array.isArray(s.reps) ? s.reps[1] : s.reps,
+              weightKg: s.weightKg,
+            }));
+
+            const minWorkingReps = getMinWorkingReps(expandedSets);
+            const restSeconds = resolveRestSeconds({
+              explicitRestSeconds: exRef.restSeconds,
+              workingSetsMinReps: minWorkingReps,
+              restRules,
+            });
+
+            db.runSync(
+              `INSERT INTO routine_exercises (id, routineId, exerciseId, orderIndex, targetSets, targetRepsMin, targetRepsMax, targetRpe, restSeconds, model, notes)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+              [
+                reId,
+                day.id,
+                exRef.exerciseId,
+                exIdx,
+                Math.max(1, expandedSets.length),
+                Math.min(...expandedSets.map((s) => s.repsMin)),
+                Math.max(...expandedSets.map((s) => s.repsMax)),
+                null,
+                restSeconds,
+                exRef.model || null,
+                exRef.notes || null,
+              ]
+            );
+
+            for (const s of expandedSets) {
+              db.runSync(
+                `INSERT INTO routine_sets (id, routineExerciseId, setNumber, setType, repsMin, repsMax, weightKg)
+                 VALUES (?, ?, ?, ?, ?, ?, ?);`,
+                [s.id, reId, s.setNumber, s.setType, s.repsMin, s.repsMax, s.weightKg ?? null]
+              );
+            }
+          });
+        }
+      });
+    }
+  }
+
+  // 4. Activate plan & save cycle / rules / deloads settings
+  await PlanRepository.upsertAndActivate(newPlanMeta);
+  await SettingsRepository.set(SETTINGS_KEYS.ACTIVE_PLAN_ID, planFile.plan.id);
+  await SettingsRepository.setJSON(SETTINGS_KEYS.CYCLE, planFile.cycle);
+  await SettingsRepository.setJSON(SETTINGS_KEYS.REST_RULES, restRules);
+  await SettingsRepository.setJSON(SETTINGS_KEYS.DELOADS, deloads);
+
+  const nextPointer =
+    prevActivePlanId === planFile.plan.id && prevPointer >= 0 && prevPointer < planFile.cycle.length
+      ? prevPointer
+      : 0;
+  await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(nextPointer));
+  await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+
+  try {
+    const notifMod = require('../utils/notifications') as typeof import('../utils/notifications');
+    notifMod.syncDailyWorkoutNotification().catch(() => {});
+  } catch {
+    // ignore
+  }
+}

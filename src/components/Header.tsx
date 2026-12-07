@@ -1,19 +1,24 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../theme/colors';
 
 interface HeaderProps {
   title: string;
   subtitle?: string;
+  safeTop?: boolean;
   rightAction?: {
     icon: React.ReactNode;
     onPress: () => void;
   };
 }
 
-export const Header: React.FC<HeaderProps> = ({ title, subtitle, rightAction }) => {
+export const Header: React.FC<HeaderProps> = ({ title, subtitle, safeTop = true, rightAction }) => {
+  const insets = useSafeAreaInsets();
+  const topPad = safeTop ? Math.max(16, insets.top + 8) : 6;
+
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: topPad }]}>
       <View style={styles.titleContainer}>
         <Text style={styles.title}>{title}</Text>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}

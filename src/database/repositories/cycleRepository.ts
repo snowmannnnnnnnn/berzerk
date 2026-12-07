@@ -1,0 +1,177 @@
+import { DeloadWindow, RestRules, Routine } from '../../types';
+import { SettingsRepository } from './settingsRepository';
+import { RoutineRepository } from './routineRepository';
+import { DEFAULT_REST_RULES } from '../../utils/restRules';
+import { getTodayDateString, isDateInRange } from '../../utils/dateUtils';
+
+export const SETTINGS_KEYS = {
+  ACTIVE_PLAN_ID: 'activePlanId',
+  CYCLE: 'cycle',
+  CYCLE_POINTER: 'cycle.pointer',
+  CYCLE_REST_SHOWN_ON: 'cycle.restShownOn',
+  REST_RULES: 'restRules',
+  DELOADS: 'deloads',
+  NOTIF_ENABLED: 'notifications.enabled',
+  NOTIF_HOUR: 'notifications.hour',
+  NOTIF_MINUTE: 'notifications.minute',
+  NOTIF_SCHEDULED_ID: 'notifications.scheduledId',
+};
+
+export type NextUpResult =
+  | { kind: 'workout'; routine: Routine; pointer: number }
+  | { kind: 'rest'; pointer: number; nextWorkoutAfterRest: Routine | null }
+  | null;
+
+const notifySync = () => {
+  try {
+    const mod = require('../../utils/notifications') as typeof import('../../utils/notifications');
+    mod.syncDailyWorkoutNotification().catch(() => {});
+  } catch {
+    // ignore in non-RN test environments
+  }
+};
+
+export const CycleRepository = {
+  getCycle: async (): Promise<string[]> => {
+    return SettingsRepository.getJSON<string[]>(SETTINGS_KEYS.CYCLE, []);
+  },
+
+  getPointer: async (): Promise<number> => {
+    const raw = await SettingsRepository.get(SETTINGS_KEYS.CYCLE_POINTER);
+    const n = raw ? parseInt(raw, 10) : 0;
+    return Number.isNaN(n) || n < 0 ? 0 : n;
+  },
+
+  setPointer: async (index: number): Promise<void> => {
+    const cycle = await CycleRepository.getCycle();
+    const safeIdx = cycle.length > 0 ? ((index % cycle.length) + cycle.length) % cycle.length : 0;
+    await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(safeIdx));
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+    notifySync();
+  },
+
+  getRestRules: async (): Promise<RestRules> => {
+    return SettingsRepository.getJSON<RestRules>(SETTINGS_KEYS.REST_RULES, DEFAULT_REST_RULES);
+  },
+
+  getDeloads: async (): Promise<DeloadWindow[]> => {
+    return SettingsRepository.getJSON<DeloadWindow[]>(SETTINGS_KEYS.DELOADS, []);
+  },
+
+  getActiveDeload: async (dateStr?: string): Promise<DeloadWindow | null> => {
+    const target = dateStr || getTodayDateString();
+    const deloads = await CycleRepository.getDeloads();
+    return deloads.find((d) => isDateInRange(target, d.from, d.to)) || null;
+  },
+
+  getNextUp: async (): Promise<NextUpResult> => {
+    const cycle = await CycleRepository.getCycle();
+    if (cycle.length === 0) return null;
+
+    let pointer = (await CycleRepository.getPointer()) % cycle.length;
+    const todayStr = getTodayDateString();
+    const routines = await RoutineRepository.getAll(false);
+    const routineMap = new Map(routines.map((r) => [r.id, r]));
+
+    // Auto-advance past a rest slot once the calendar day it was shown on has ended
+    if (cycle[pointer] === 'rest') {
+      const shownOn = await SettingsRepository.get(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+      if (!shownOn) {
+        await SettingsRepository.set(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON, todayStr);
+      } else if (shownOn < todayStr) {
+        pointer = (pointer + 1) % cycle.length;
+        await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(pointer));
+        await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+      }
+    }
+
+    // Resolve slot (skip archived/deleted IDs if any)
+    for (let offset = 0; offset < cycle.length; offset++) {
+      const idx = (pointer + offset) % cycle.length;
+      const slot = cycle[idx];
+
+      if (slot === 'rest') {
+        if (offset > 0) {
+          await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(idx));
+          await SettingsRepository.set(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON, todayStr);
+        }
+        let nextWorkoutAfterRest: Routine | null = null;
+        for (let j = 1; j < cycle.length; j++) {
+          const nextSlot = cycle[(idx + j) % cycle.length];
+          if (nextSlot !== 'rest' && routineMap.has(nextSlot)) {
+            nextWorkoutAfterRest = routineMap.get(nextSlot) || null;
+            break;
+          }
+        }
+        return { kind: 'rest', pointer: idx, nextWorkoutAfterRest };
+      }
+
+      const routine = routineMap.get(slot);
+      if (routine) {
+        if (offset > 0) {
+          await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(idx));
+        }
+        return { kind: 'workout', routine, pointer: idx };
+      }
+    }
+
+    return null;
+  },
+
+  advanceIfNextUp: async (routineId?: string): Promise<boolean> => {
+    if (!routineId) return false;
+    const cycle = await CycleRepository.getCycle();
+    if (cycle.length === 0) return false;
+
+    const current = await CycleRepository.getNextUp();
+    if (!current || current.kind !== 'workout' || current.routine.id !== routineId) {
+      return false;
+    }
+
+    const nextPtr = (current.pointer + 1) % cycle.length;
+    await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(nextPtr));
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+
+    // If the newly reached slot is rest, mark today as restShownOn so tomorrow advances past it
+    if (cycle[nextPtr] === 'rest') {
+      await SettingsRepository.set(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON, getTodayDateString());
+    }
+
+    notifySync();
+    return true;
+  },
+
+  skipRest: async (): Promise<void> => {
+    const cycle = await CycleRepository.getCycle();
+    if (cycle.length === 0) return;
+
+    const current = await CycleRepository.getNextUp();
+    if (!current || current.kind !== 'rest') return;
+
+    const nextPtr = (current.pointer + 1) % cycle.length;
+    await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(nextPtr));
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+    notifySync();
+  },
+
+  getOrderedCycleRoutines: async (): Promise<Routine[]> => {
+    const cycle = await CycleRepository.getCycle();
+    const all = await RoutineRepository.getAll(false);
+    const byId = new Map(all.map((r) => [r.id, r]));
+
+    const ordered: Routine[] = [];
+    const seen = new Set<string>();
+    for (const slot of cycle) {
+      if (slot !== 'rest' && byId.has(slot) && !seen.has(slot)) {
+        ordered.push(byId.get(slot)!);
+        seen.add(slot);
+      }
+    }
+    for (const r of all) {
+      if (!seen.has(r.id)) {
+        ordered.push(r);
+      }
+    }
+    return ordered;
+  },
+};

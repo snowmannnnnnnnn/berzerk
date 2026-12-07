@@ -1,62 +1,35 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Modal, TouchableOpacity, Vibration, Platform } from 'react-native';
-import { Timer, X, Plus, Minus, RotateCcw, Volume2 } from 'lucide-react-native';
+import React from 'react';
+import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
+import { Timer, X, Plus, Minus, Play, Square } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
+import { formatCountdown, formatRestShort } from '../utils/restRules';
 
 interface RestTimerModalProps {
   visible: boolean;
   onClose: () => void;
-  initialSeconds?: number;
+  remaining: number | null;
+  total: number;
+  exerciseName?: string;
+  defaultSeconds: number;
+  onStart: (seconds: number) => void;
+  onAdjust: (delta: number) => void;
+  onStop: () => void;
 }
 
-export const RestTimerModal: React.FC<RestTimerModalProps> = ({ visible, onClose, initialSeconds = 90 }) => {
-  const [secondsLeft, setSecondsLeft] = useState(initialSeconds);
-  const [isActive, setIsActive] = useState(false);
-  const [totalTime, setTotalTime] = useState(initialSeconds);
-
-  useEffect(() => {
-    if (visible) {
-      setSecondsLeft(initialSeconds);
-      setTotalTime(initialSeconds);
-      setIsActive(true);
-    } else {
-      setIsActive(false);
-    }
-  }, [visible, initialSeconds]);
-
-  useEffect(() => {
-    let interval: any = null;
-    if (isActive && secondsLeft > 0) {
-      interval = setInterval(() => {
-        setSecondsLeft((sec) => sec - 1);
-      }, 1000);
-    } else if (secondsLeft === 0 && isActive) {
-      setIsActive(false);
-      if (Platform.OS !== 'web') {
-        Vibration.vibrate([0, 500, 200, 500]);
-      }
-    }
-    return () => clearInterval(interval);
-  }, [isActive, secondsLeft]);
-
-  const addTime = (delta: number) => {
-    setSecondsLeft((prev) => Math.max(5, prev + delta));
-    setTotalTime((prev) => Math.max(5, prev + delta));
-  };
-
-  const setPreset = (sec: number) => {
-    setSecondsLeft(sec);
-    setTotalTime(sec);
-    setIsActive(true);
-  };
-
-  const formatTime = (totalSec: number) => {
-    const mins = Math.floor(totalSec / 60);
-    const secs = totalSec % 60;
-    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
-  };
-
-  const progress = totalTime > 0 ? (totalTime - secondsLeft) / totalTime : 0;
+export const RestTimerModal: React.FC<RestTimerModalProps> = ({
+  visible,
+  onClose,
+  remaining,
+  total,
+  exerciseName,
+  defaultSeconds,
+  onStart,
+  onAdjust,
+  onStop,
+}) => {
+  const isRunning = remaining !== null && remaining > 0;
+  const isDone = remaining === 0;
+  const displaySec = remaining !== null ? remaining : defaultSeconds;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -72,44 +45,61 @@ export const RestTimerModal: React.FC<RestTimerModalProps> = ({ visible, onClose
             </TouchableOpacity>
           </View>
 
-          {/* Time Display Circle */}
+          {exerciseName ? <Text style={styles.exLabel}>{exerciseName}</Text> : null}
+
           <View style={styles.timerCircleContainer}>
-            <View style={styles.timerCircle}>
-              <Text style={styles.timeText}>{formatTime(secondsLeft)}</Text>
+            <View style={[styles.timerCircle, isDone && styles.timerCircleDone]}>
+              <Text style={styles.timeText}>{formatCountdown(displaySec)}</Text>
               <Text style={styles.timeSubtext}>
-                {secondsLeft === 0 ? 'REST OVER! TIME TO LIFT' : isActive ? 'RECOVERY IN PROGRESS' : 'PAUSED'}
+                {isDone ? 'REST OVER! TIME TO LIFT' : isRunning ? 'RECOVERY IN PROGRESS' : 'READY TO START'}
               </Text>
             </View>
           </View>
 
-          {/* Adjustment Buttons */}
           <View style={styles.adjustRow}>
-            <TouchableOpacity style={styles.adjustBtn} onPress={() => addTime(-15)}>
+            <TouchableOpacity
+              style={[styles.adjustBtn, !isRunning && styles.disabledBtn]}
+              disabled={!isRunning}
+              onPress={() => onAdjust(-15)}
+            >
               <Minus size={18} color={Colors.text} />
               <Text style={styles.adjustText}>-15s</Text>
             </TouchableOpacity>
+
+            {isRunning || isDone ? (
+              <TouchableOpacity style={[styles.playBtn, styles.stopBtn]} onPress={onStop}>
+                <Square size={14} color={Colors.dangerText} fill={Colors.dangerText} />
+                <Text style={styles.stopBtnText}>STOP</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                style={[styles.playBtn, styles.startBtn]}
+                onPress={() => onStart(defaultSeconds)}
+              >
+                <Play size={14} color={Colors.buttonText} fill={Colors.buttonText} />
+                <Text style={styles.startBtnText}>START</Text>
+              </TouchableOpacity>
+            )}
+
             <TouchableOpacity
-              style={[styles.playBtn, isActive ? styles.playBtnActive : styles.playBtnPaused]}
-              onPress={() => setIsActive(!isActive)}
+              style={[styles.adjustBtn, !isRunning && styles.disabledBtn]}
+              disabled={!isRunning}
+              onPress={() => onAdjust(15)}
             >
-              <Text style={styles.playBtnText}>{isActive ? 'PAUSE' : 'RESUME'}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.adjustBtn} onPress={() => addTime(15)}>
               <Plus size={18} color={Colors.text} />
               <Text style={styles.adjustText}>+15s</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Quick Presets */}
           <View style={styles.presetRow}>
-            {[45, 60, 90, 120, 180].map((preset) => (
+            {[60, 90, 120, 180, 240].map((preset) => (
               <TouchableOpacity
                 key={preset}
-                style={[styles.presetBtn, totalTime === preset && styles.presetBtnSelected]}
-                onPress={() => setPreset(preset)}
+                style={[styles.presetBtn, total === preset && isRunning && styles.presetBtnSelected]}
+                onPress={() => onStart(preset)}
               >
-                <Text style={[styles.presetText, totalTime === preset && styles.presetTextSelected]}>
-                  {preset >= 60 ? `${preset / 60}m` : `${preset}s`}
+                <Text style={[styles.presetText, total === preset && isRunning && styles.presetTextSelected]}>
+                  {formatRestShort(preset)}
                 </Text>
               </TouchableOpacity>
             ))}
@@ -132,7 +122,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     backgroundColor: Colors.card,
-    borderRadius: 20,
+    borderRadius: 22,
     padding: 24,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
@@ -141,7 +131,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 10,
   },
   headerTitleRow: {
     flexDirection: 'row',
@@ -157,26 +147,32 @@ const styles = StyleSheet.create({
   closeBtn: {
     padding: 4,
   },
+  exLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginBottom: 8,
+  },
   timerCircleContainer: {
     alignItems: 'center',
     marginVertical: 12,
   },
   timerCircle: {
-    width: 200,
-    height: 200,
-    borderRadius: 100,
+    width: 196,
+    height: 196,
+    borderRadius: 98,
     borderWidth: 4,
     borderColor: Colors.primary,
     backgroundColor: Colors.cardElevated,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: Colors.primary,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.4,
-    shadowRadius: 15,
+  },
+  timerCircleDone: {
+    borderColor: Colors.success,
   },
   timeText: {
-    fontSize: 48,
+    fontSize: 46,
     fontWeight: '900',
     color: Colors.text,
     letterSpacing: 1,
@@ -192,8 +188,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 20,
-    gap: 12,
+    marginTop: 18,
+    gap: 10,
   },
   adjustBtn: {
     flexDirection: 'row',
@@ -206,6 +202,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.cardBorder,
   },
+  disabledBtn: {
+    opacity: 0.4,
+  },
   adjustText: {
     color: Colors.text,
     fontWeight: '700',
@@ -213,37 +212,46 @@ const styles = StyleSheet.create({
   },
   playBtn: {
     flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
     paddingVertical: 12,
     borderRadius: 10,
     alignItems: 'center',
   },
-  playBtnActive: {
+  startBtn: {
+    backgroundColor: Colors.primary,
+  },
+  stopBtn: {
     backgroundColor: Colors.danger,
   },
-  playBtnPaused: {
-    backgroundColor: Colors.success,
-  },
-  playBtnText: {
+  startBtnText: {
     color: Colors.buttonText,
     fontWeight: '800',
     fontSize: 14,
-    letterSpacing: 0.5,
+  },
+  stopBtnText: {
+    color: Colors.dangerText,
+    fontWeight: '800',
+    fontSize: 14,
   },
   presetRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 20,
+    marginTop: 18,
+    gap: 6,
   },
   presetBtn: {
+    flex: 1,
     paddingVertical: 8,
-    paddingHorizontal: 12,
     backgroundColor: Colors.cardElevated,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
+    alignItems: 'center',
   },
   presetBtnSelected: {
-    backgroundColor: 'rgba(255, 59, 48, 0.2)',
+    backgroundColor: Colors.primarySoft,
     borderColor: Colors.primary,
   },
   presetText: {
