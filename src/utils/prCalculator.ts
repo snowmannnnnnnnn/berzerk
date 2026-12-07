@@ -37,3 +37,17 @@ export const calculateRepMax = (oneRepMax: number, targetReps: number): number =
 export const calculateSetVolume = (weight: number, reps: number): number => {
   return Math.max(0, weight * reps);
 };
+
+/**
+ * Formats cumulative tonnage cleanly in kg, switching to tonnes for 100,000+ kg when enabled
+ */
+export const formatVolume = (
+  volumeKg: number,
+  options?: { allowTonnes?: boolean }
+): string => {
+  const rounded = Math.max(0, Math.round(volumeKg));
+  if (options?.allowTonnes && rounded >= 100000) {
+    return `${(rounded / 1000).toFixed(1)} t`;
+  }
+  return `${rounded.toLocaleString('en-US')} kg`;
+};

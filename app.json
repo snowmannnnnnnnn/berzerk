@@ -2,6 +2,7 @@
   "expo": {
     "name": "BERZERK",
     "slug": "berzerk",
+    "scheme": "berzerk",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
@@ -11,12 +12,44 @@
       "backgroundColor": "#090A0D"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.berzerk.app",
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.berzerk.app"
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#090A0D"
       }
-    }
+    },
+    "plugins": [
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.berzerk.app.widgets",
+          "groupIdentifier": "group.com.berzerk.app",
+          "widgets": [
+            {
+              "name": "BerzerkNextUpWidget",
+              "displayName": "BERZERK Next Up",
+              "description": "See your next workout, mesocycle week, and cycle progress.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge",
+                  "accessoryCircular",
+                  "accessoryRectangular"
+                ],
+                "contentMarginsDisabled": true
+              }
+            }
+          ]
+        }
+      ]
+    ]
   }
 }

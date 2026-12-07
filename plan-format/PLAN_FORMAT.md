@@ -2,8 +2,6 @@
 
 Paste this guide—along with your workout plan (PDF, text, spreadsheet, or screenshots)—into any AI assistant and ask it to output **only valid JSON** matching `berzerk-plan.schema.json`. Save the result as `<plan-id>.plan.json` and import it into BERZERK.
 
-See `program-4.plan.json` in this folder for a complete worked example.
-
 ---
 
 ## Prompt to Copy & Paste to Your AI
@@ -26,8 +24,8 @@ See `program-4.plan.json` in this folder for a complete worked example.
 - `"$schema"`: `"./berzerk-plan.schema.json"` (optional)
 - `"formatVersion"`: `1` (required, exact integer `1`)
 - `"plan"`: metadata object:
-  - `"id"` (required): stable slug, e.g. `"program-4"`
-  - `"name"` (required): display name, e.g. `"Snowman – Program 4"`
+  - `"id"` (required): stable slug, e.g. `"ppl-hypertrophy"`
+  - `"name"` (required): display name, e.g. `"PPL Hypertrophy"`
   - `"startDate"` (optional): `"YYYY-MM-DD"` when the plan begins
   - `"endDate"` (optional): `"YYYY-MM-DD"` when the plan ends (omit to run indefinitely)
   - `"durationWeeks"` (optional): positive integer weeks if preferred over `endDate`

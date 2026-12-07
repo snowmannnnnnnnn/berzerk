@@ -2,7 +2,26 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getDB, WEB_STORAGE_KEYS } from '../db';
 import { WorkoutLog, SetLog } from '../../types';
-import { toLocalDateString } from '../../utils/dateUtils';
+import { addDays, getTodayDateString, getWeekDates, toLocalDateString } from '../../utils/dateUtils';
+import { getGroupName, getGroupStyle } from '../../utils/workoutGroups';
+
+export interface VolumeGroupItem {
+  group: string;
+  volume: number;
+  color: string;
+  percentage: number;
+}
+
+export interface VolumeStats {
+  allTimeVolume: number;
+  totalWorkouts: number;
+  thisWeekVolume: number;
+  lastWeekVolume: number;
+  weekDeltaPercent: number | null;
+  thisMonthVolume: number;
+  weeklyTrend: { date: string; value: number }[];
+  volumeByGroup: VolumeGroupItem[];
+}
 
 export const WorkoutLogRepository = {
   getAll: async (): Promise<WorkoutLog[]> => {
@@ -196,5 +215,99 @@ export const WorkoutLogRepository = {
     }
 
     return Array.from(historyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+  },
+
+  getVolumeStats: async (): Promise<VolumeStats> => {
+    const allLogs = await WorkoutLogRepository.getAll();
+    const todayStr = getTodayDateString();
+    const currentMonthPrefix = todayStr.slice(0, 7);
+
+    const thisWeekDays = getWeekDates(todayStr);
+    const thisWeekStart = thisWeekDays[0].dateString;
+    const thisWeekEnd = thisWeekDays[6].dateString;
+
+    const lastWeekDays = getWeekDates(addDays(todayStr, -7));
+    const lastWeekStart = lastWeekDays[0].dateString;
+    const lastWeekEnd = lastWeekDays[6].dateString;
+
+    const trendWeeks: { monday: string; sunday: string; volume: number }[] = [];
+    for (let offset = -7; offset <= 0; offset++) {
+      const days = getWeekDates(addDays(todayStr, offset * 7));
+      trendWeeks.push({
+        monday: days[0].dateString,
+        sunday: days[6].dateString,
+        volume: 0,
+      });
+    }
+
+    let allTimeVolume = 0;
+    let thisWeekVolume = 0;
+    let lastWeekVolume = 0;
+    let thisMonthVolume = 0;
+    const groupTotals = new Map<string, number>();
+
+    for (const log of allLogs) {
+      const setsVolume = (log.sets || []).reduce(
+        (acc, s) => acc + (s.isCompleted ? Math.max(0, s.weight * s.reps) : 0),
+        0
+      );
+      const logVolume = log.totalVolume > 0 ? log.totalVolume : setsVolume;
+      const localDate = toLocalDateString(new Date(log.startTime));
+
+      allTimeVolume += logVolume;
+
+      if (localDate >= thisWeekStart && localDate <= thisWeekEnd) {
+        thisWeekVolume += logVolume;
+      }
+      if (localDate >= lastWeekStart && localDate <= lastWeekEnd) {
+        lastWeekVolume += logVolume;
+      }
+      if (localDate.startsWith(currentMonthPrefix)) {
+        thisMonthVolume += logVolume;
+      }
+
+      for (const week of trendWeeks) {
+        if (localDate >= week.monday && localDate <= week.sunday) {
+          week.volume += logVolume;
+          break;
+        }
+      }
+
+      const grp = getGroupName(log.name);
+      groupTotals.set(grp, (groupTotals.get(grp) || 0) + logVolume);
+    }
+
+    const weekDeltaPercent =
+      lastWeekVolume > 0
+        ? Math.round(((thisWeekVolume - lastWeekVolume) / lastWeekVolume) * 100)
+        : null;
+
+    const volumeByGroup: VolumeGroupItem[] = Array.from(groupTotals.entries())
+      .map(([group, volume]) => ({
+        group,
+        volume: Math.round(volume),
+        color: getGroupStyle(group).color,
+        percentage: allTimeVolume > 0 ? Math.round((volume / allTimeVolume) * 100) : 0,
+      }))
+      .sort((a, b) => b.volume - a.volume);
+
+    const weeklyTrend =
+      allTimeVolume === 0
+        ? []
+        : trendWeeks.map((w) => ({
+            date: w.monday,
+            value: Math.round(w.volume),
+          }));
+
+    return {
+      allTimeVolume: Math.round(allTimeVolume),
+      totalWorkouts: allLogs.length,
+      thisWeekVolume: Math.round(thisWeekVolume),
+      lastWeekVolume: Math.round(lastWeekVolume),
+      weekDeltaPercent,
+      thisMonthVolume: Math.round(thisMonthVolume),
+      weeklyTrend,
+      volumeByGroup,
+    };
   },
 };

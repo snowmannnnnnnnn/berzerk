@@ -75,7 +75,7 @@ export function validatePlan(raw: unknown): PlanValidationResult {
     push('plan', 'Missing or invalid plan object.');
   } else {
     if (typeof raw.plan.id !== 'string' || !SLUG_RE.test(raw.plan.id)) {
-      push('plan.id', 'Must be a lowercase-with-dashes slug (e.g. "program-4").');
+      push('plan.id', 'Must be a lowercase-with-dashes slug (e.g. "ppl-hypertrophy").');
     }
     if (typeof raw.plan.name !== 'string' || raw.plan.name.trim().length === 0) {
       push('plan.name', 'Must be a non-empty string.');

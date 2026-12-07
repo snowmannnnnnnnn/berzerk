@@ -353,4 +353,11 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
   } catch {
     // ignore
   }
+
+  try {
+    const widgetMod = require('../widgets/syncWidgets') as typeof import('../widgets/syncWidgets');
+    widgetMod.syncBerzerkWidgets().catch(() => {});
+  } catch {
+    // ignore
+  }
 }

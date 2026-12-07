@@ -1,6 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, StatusBar, ActivityIndicator } from 'react-native';
-import { NavigationContainer, DarkTheme } from '@react-navigation/native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, Text, StyleSheet, StatusBar, ActivityIndicator, Linking } from 'react-native';
+import {
+  NavigationContainer,
+  DarkTheme,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -9,7 +13,9 @@ import { Flame } from 'lucide-react-native';
 
 import { Colors } from './src/theme/colors';
 import { initializeDatabase } from './src/database/db';
+import { CycleRepository } from './src/database/repositories/cycleRepository';
 import { syncDailyWorkoutNotification } from './src/utils/notifications';
+import { syncBerzerkWidgets } from './src/widgets/syncWidgets';
 import { PillTabBar } from './src/components/PillTabBar';
 
 // Screens
@@ -25,6 +31,7 @@ import { PlanImportScreen } from './src/screens/PlanImportScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
+const navigationRef = createNavigationContainerRef<any>();
 
 const CustomDarkTheme = {
   ...DarkTheme,
@@ -63,6 +70,7 @@ export default function App() {
       try {
         await initializeDatabase();
         syncDailyWorkoutNotification().catch(() => {});
+        syncBerzerkWidgets().catch(() => {});
       } catch (err) {
         console.error('Initialization error:', err);
       } finally {
@@ -71,6 +79,38 @@ export default function App() {
     };
     setup();
   }, []);
+
+  const handleDeepLink = useCallback(async (url: string | null | undefined) => {
+    if (!url || !navigationRef.isReady()) return;
+    const route = url
+      .replace(/^berzerk:\/\//i, '')
+      .split('?')[0]
+      .replace(/^\/+/, '')
+      .toLowerCase();
+
+    if (route === 'start-next') {
+      try {
+        const next = await CycleRepository.getNextUp();
+        if (next && next.kind === 'workout') {
+          navigationRef.navigate('ActiveWorkout', { routineId: next.routine.id });
+          return;
+        }
+      } catch {
+        // Fall through to Home on lookup failure
+      }
+      navigationRef.navigate('MainTabs', { screen: 'Home' });
+    } else if (route === 'home') {
+      navigationRef.navigate('MainTabs', { screen: 'Home' });
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isReady) return;
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      handleDeepLink(url);
+    });
+    return () => subscription.remove();
+  }, [isReady, handleDeepLink]);
 
   if (!isReady) {
     return (
@@ -89,7 +129,15 @@ export default function App() {
   return (
     <SafeAreaProvider style={{ flex: 1, backgroundColor: Colors.background }}>
       <GestureHandlerRootView style={{ flex: 1, backgroundColor: Colors.background }}>
-        <NavigationContainer theme={CustomDarkTheme}>
+        <NavigationContainer
+          ref={navigationRef}
+          theme={CustomDarkTheme}
+          onReady={() => {
+            Linking.getInitialURL()
+              .then((url) => handleDeepLink(url))
+              .catch(() => {});
+          }}
+        >
           <StatusBar barStyle="light-content" />
           <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
             <Stack.Screen name="MainTabs" component={TabNavigator} />

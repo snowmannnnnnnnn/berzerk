@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -41,8 +41,9 @@ import { ExerciseRepository } from '../database/repositories/exerciseRepository'
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
 import { PRRepository } from '../database/repositories/prRepository';
 import { CycleRepository } from '../database/repositories/cycleRepository';
-import { calculate1RM, calculateSetVolume } from '../utils/prCalculator';
+import { calculate1RM, calculateSetVolume, formatVolume } from '../utils/prCalculator';
 import { formatCountdown, getMinWorkingReps, resolveRestSeconds } from '../utils/restRules';
+import { syncBerzerkWidgets } from '../widgets/syncWidgets';
 import { DeloadWindow, Exercise, RestRules, SetLog } from '../types';
 
 interface ActiveSetItem {
@@ -518,6 +519,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
     if (routineId) {
       await CycleRepository.advanceIfNextUp(routineId);
     }
+    syncBerzerkWidgets().catch(() => {});
     stopRest();
 
     setFinishSummary({
@@ -562,6 +564,20 @@ export const ActiveWorkoutScreen: React.FC = () => {
       e.category.toLowerCase().includes(exSearch.toLowerCase())
   );
 
+  const liveSessionVolume = useMemo(() => {
+    let total = 0;
+    for (const ex of activeExercises) {
+      for (const s of ex.sets) {
+        const reps = parseInt(s.reps, 10) || 0;
+        const weight = parseFloat(s.weight) || 0;
+        if (reps > 0 && weight > 0) {
+          total += calculateSetVolume(weight, reps);
+        }
+      }
+    }
+    return total;
+  }, [activeExercises]);
+
   const modalExerciseIndex = activeRest ? activeRest.exIndex : 0;
   const modalExercise = activeExercises[modalExerciseIndex];
   const cardMinHeight = Math.max(380, Math.round(windowHeight * 0.66));
@@ -581,7 +597,12 @@ export const ActiveWorkoutScreen: React.FC = () => {
               </Text>
               {activeDeload ? <Badge label="DELOAD" variant="warning" size="sm" /> : null}
             </View>
-            <Text style={styles.elapsedTimerText}>⏱ {formatCountdown(elapsedSeconds)}</Text>
+            <View style={styles.topMetaRow}>
+              <Text style={styles.elapsedTimerText}>⏱ {formatCountdown(elapsedSeconds)}</Text>
+              <View style={styles.liveVolPill}>
+                <Text style={styles.liveVolText}>Vol {formatVolume(liveSessionVolume)}</Text>
+              </View>
+            </View>
           </View>
         </View>
 
@@ -625,6 +646,20 @@ export const ActiveWorkoutScreen: React.FC = () => {
           const hasPrevious = exItem.sets.some((s) => s.previousReps !== undefined && s.previousReps > 0);
           const justPasted = pastedExerciseIndex === exIdx;
 
+          let exVolume = 0;
+          let prevExVolume = 0;
+          for (const s of exItem.sets) {
+            const reps = parseInt(s.reps, 10) || 0;
+            const weight = parseFloat(s.weight) || 0;
+            if (reps > 0 && weight > 0) {
+              exVolume += calculateSetVolume(weight, reps);
+            }
+            if (s.previousReps && s.previousReps > 0 && s.previousWeight && s.previousWeight > 0) {
+              prevExVolume += calculateSetVolume(s.previousWeight, s.previousReps);
+            }
+          }
+          const volDelta = Math.round(exVolume - prevExVolume);
+
           return (
             <Card key={exIdx} style={{ ...styles.exerciseCard, minHeight: cardMinHeight }}>
               {/* Exercise Header */}
@@ -635,6 +670,21 @@ export const ActiveWorkoutScreen: React.FC = () => {
                   <Text style={styles.exCategoryText}>
                     {exItem.exercise.category} • {exItem.exercise.equipment}
                   </Text>
+                  <View style={styles.exVolumeRow}>
+                    <Text style={styles.exVolumeText}>Vol: {formatVolume(exVolume)}</Text>
+                    {exVolume > 0 && prevExVolume > 0 ? (
+                      <Text
+                        style={[
+                          styles.exVolumeDelta,
+                          volDelta >= 0 ? styles.exVolumeDeltaPos : styles.exVolumeDeltaNeg,
+                        ]}
+                      >
+                        ({volDelta >= 0 ? `+${volDelta}` : volDelta} kg)
+                      </Text>
+                    ) : prevExVolume > 0 ? (
+                      <Text style={styles.exVolumePrev}>Prev: {formatVolume(prevExVolume)}</Text>
+                    ) : null}
+                  </View>
                 </View>
 
                 <View style={styles.exHeaderActions}>
@@ -975,11 +1025,29 @@ const styles = StyleSheet.create({
     color: Colors.text,
     flexShrink: 1,
   },
+  topMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 3,
+  },
   elapsedTimerText: {
     fontSize: 12,
     fontWeight: '700',
     color: Colors.primary,
-    marginTop: 2,
+  },
+  liveVolPill: {
+    backgroundColor: Colors.primarySoft,
+    borderWidth: 1,
+    borderColor: Colors.primaryBorder,
+    borderRadius: 8,
+    paddingVertical: 2,
+    paddingHorizontal: 7,
+  },
+  liveVolText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Colors.primary,
   },
   topBarActions: {
     flexDirection: 'row',
@@ -1059,6 +1127,32 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: Colors.textSecondary,
     marginTop: 3,
+  },
+  exVolumeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  exVolumeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Colors.sky,
+  },
+  exVolumeDelta: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  exVolumeDeltaPos: {
+    color: Colors.success,
+  },
+  exVolumeDeltaNeg: {
+    color: Colors.danger,
+  },
+  exVolumePrev: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textMuted,
   },
   exHeaderActions: {
     flexDirection: 'row',

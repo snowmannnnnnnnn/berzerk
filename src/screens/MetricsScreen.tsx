@@ -2,7 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { Scale, Plus, Trophy, ChevronRight } from 'lucide-react-native';
+import { Scale, Plus, Trophy, ChevronRight, BarChart3 } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
@@ -10,7 +10,9 @@ import { Button } from '../components/Button';
 import { ChartLine } from '../components/ChartLine';
 import { BodyMetricRepository } from '../database/repositories/bodyMetricRepository';
 import { PRRepository } from '../database/repositories/prRepository';
+import { WorkoutLogRepository, VolumeStats } from '../database/repositories/workoutLogRepository';
 import { getTodayDateString, formatDate } from '../utils/dateUtils';
+import { formatVolume } from '../utils/prCalculator';
 import { BodyMetric, PersonalRecord } from '../types';
 
 export const MetricsScreen: React.FC = () => {
@@ -18,6 +20,7 @@ export const MetricsScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const [prs, setPrs] = useState<PersonalRecord[]>([]);
   const [metrics, setMetrics] = useState<BodyMetric[]>([]);
+  const [volumeStats, setVolumeStats] = useState<VolumeStats | null>(null);
   const [rollingData, setRollingData] = useState<{ date: string; value: number; secondaryValue?: number }[]>([]);
   const [weightInput, setWeightInput] = useState('');
   const [waistInput, setWaistInput] = useState('');
@@ -28,13 +31,15 @@ export const MetricsScreen: React.FC = () => {
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   const loadData = async () => {
-    const [allPrs, list, rolling] = await Promise.all([
+    const [allPrs, list, rolling, volStats] = await Promise.all([
       PRRepository.getAll(),
       BodyMetricRepository.getAll(),
       BodyMetricRepository.getRollingAverages(),
+      WorkoutLogRepository.getVolumeStats(),
     ]);
     setPrs(allPrs);
     setMetrics(list);
+    setVolumeStats(volStats);
 
     setRollingData(
       rolling.map((r) => ({
@@ -88,6 +93,120 @@ export const MetricsScreen: React.FC = () => {
         style={styles.contentScroll}
         contentContainerStyle={[styles.content, { paddingBottom: 100 + insets.bottom }]}
       >
+        {/* Training Volume Section */}
+        <View style={styles.sectionHeaderRow}>
+          <BarChart3 size={16} color={Colors.primary} />
+          <Text style={styles.sectionHeader}>TRAINING VOLUME</Text>
+        </View>
+
+        <Card style={styles.volumeSummaryCard}>
+          <View style={styles.volumeTileRow}>
+            <View style={styles.volumeTile}>
+              <Text style={styles.volumeTileLabel}>ALL-TIME</Text>
+              <Text style={[styles.volumeTileVal, { color: Colors.primary }]}>
+                {formatVolume(volumeStats?.allTimeVolume ?? 0, { allowTonnes: true })}
+              </Text>
+              <Text style={styles.volumeTileSub}>
+                {volumeStats?.totalWorkouts ?? 0} workout{volumeStats?.totalWorkouts === 1 ? '' : 's'}
+              </Text>
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.volumeTile}>
+              <Text style={styles.volumeTileLabel}>THIS WEEK</Text>
+              <Text style={styles.volumeTileVal}>
+                {formatVolume(volumeStats?.thisWeekVolume ?? 0)}
+              </Text>
+              {volumeStats?.weekDeltaPercent !== null && volumeStats?.weekDeltaPercent !== undefined ? (
+                <View
+                  style={[
+                    styles.volumeDeltaPill,
+                    volumeStats.weekDeltaPercent >= 0
+                      ? styles.volumeDeltaPos
+                      : styles.volumeDeltaNeg,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.volumeDeltaText,
+                      {
+                        color:
+                          volumeStats.weekDeltaPercent >= 0 ? Colors.success : Colors.danger,
+                      },
+                    ]}
+                  >
+                    {volumeStats.weekDeltaPercent >= 0
+                      ? `+${volumeStats.weekDeltaPercent}%`
+                      : `${volumeStats.weekDeltaPercent}%`}{' '}
+                    vs last wk
+                  </Text>
+                </View>
+              ) : (
+                <Text style={styles.volumeTileSub}>Mon–Sun</Text>
+              )}
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.volumeTile}>
+              <Text style={styles.volumeTileLabel}>THIS MONTH</Text>
+              <Text style={styles.volumeTileVal}>
+                {formatVolume(volumeStats?.thisMonthVolume ?? 0)}
+              </Text>
+              <Text style={styles.volumeTileSub}>Cumulative</Text>
+            </View>
+          </View>
+        </Card>
+
+        <Card style={styles.chartCard}>
+          <ChartLine
+            data={volumeStats?.weeklyTrend || []}
+            height={180}
+            color={Colors.primary}
+            unit="kg"
+            title="WEEKLY VOLUME (8 WKS)"
+          />
+        </Card>
+
+        {volumeStats && volumeStats.volumeByGroup.length > 0 ? (
+          <Card style={styles.volumeGroupCard}>
+            <Text style={styles.volumeGroupTitle}>VOLUME BY SPLIT</Text>
+            <View style={{ gap: 10 }}>
+              {(() => {
+                const maxGroupVol = Math.max(
+                  1,
+                  ...volumeStats.volumeByGroup.map((g) => g.volume)
+                );
+                return volumeStats.volumeByGroup.map((item) => (
+                  <View key={item.group} style={styles.volumeGroupRow}>
+                    <View style={styles.volumeGroupHeader}>
+                      <View style={styles.volumeGroupLeft}>
+                        <View style={[styles.volumeGroupDot, { backgroundColor: item.color }]} />
+                        <Text style={styles.volumeGroupName}>{item.group}</Text>
+                      </View>
+                      <Text style={styles.volumeGroupAmount}>
+                        {formatVolume(item.volume)} · {item.percentage}%
+                      </Text>
+                    </View>
+                    <View style={styles.volumeTrack}>
+                      <View
+                        style={[
+                          styles.volumeFill,
+                          {
+                            width: `${Math.max(4, Math.round((item.volume / maxGroupVol) * 100))}%`,
+                            backgroundColor: item.color,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                ));
+              })()}
+            </View>
+          </Card>
+        ) : null}
+
         {/* Personal Records Section */}
         <View style={styles.sectionHeaderRow}>
           <Trophy size={16} color={Colors.gold} />
@@ -490,5 +609,98 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     paddingVertical: 20,
     fontSize: 13,
+  },
+  volumeSummaryCard: {
+    padding: 14,
+  },
+  volumeTileRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  volumeTile: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    gap: 3,
+  },
+  volumeTileLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Colors.textSecondary,
+    letterSpacing: 0.5,
+  },
+  volumeTileVal: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: Colors.text,
+    textAlign: 'center',
+  },
+  volumeTileSub: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: Colors.textMuted,
+  },
+  volumeDeltaPill: {
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+  },
+  volumeDeltaPos: {
+    backgroundColor: 'rgba(48, 209, 88, 0.14)',
+  },
+  volumeDeltaNeg: {
+    backgroundColor: 'rgba(255, 69, 58, 0.14)',
+  },
+  volumeDeltaText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  volumeGroupCard: {
+    padding: 16,
+    gap: 12,
+  },
+  volumeGroupTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.text,
+    letterSpacing: 0.5,
+  },
+  volumeGroupRow: {
+    gap: 5,
+  },
+  volumeGroupHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  volumeGroupLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  volumeGroupDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  volumeGroupName: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  volumeGroupAmount: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+  },
+  volumeTrack: {
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: Colors.cardElevated,
+    overflow: 'hidden',
+  },
+  volumeFill: {
+    height: '100%',
+    borderRadius: 4,
   },
 });

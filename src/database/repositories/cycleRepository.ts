@@ -29,6 +29,12 @@ const notifySync = () => {
   } catch {
     // ignore in non-RN test environments
   }
+  try {
+    const widgetMod = require('../../widgets/syncWidgets') as typeof import('../../widgets/syncWidgets');
+    widgetMod.syncBerzerkWidgets().catch(() => {});
+  } catch {
+    // ignore in non-RN test environments
+  }
 };
 
 export const CycleRepository = {

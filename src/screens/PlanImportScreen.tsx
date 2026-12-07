@@ -3,14 +3,13 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform } from '
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
-import { ArrowLeft, Upload, CheckCircle2, AlertCircle, FileCode2, Sparkles } from 'lucide-react-native';
+import { ArrowLeft, Upload, CheckCircle2, AlertCircle, FileCode2 } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { validatePlan } from '../plan/validatePlan';
 import { applyImport, ImportPreviewSummary, previewImport } from '../plan/importPlan';
 import { PlanFileV1, PlanValidationError } from '../plan/planTypes';
-import program4Plan from '../../plan-format/program-4.plan.json';
 
 export const PlanImportScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -77,10 +76,6 @@ export const PlanImportScreen: React.FC = () => {
     }
   };
 
-  const handleLoadProgram4 = async () => {
-    await processRawJson(program4Plan, 'program-4.plan.json (bundled)');
-  };
-
   const handleConfirmImport = async () => {
     if (!validatedPlan) return;
     setImporting(true);
@@ -117,11 +112,6 @@ export const PlanImportScreen: React.FC = () => {
             onPress={handlePickFile}
             style={{ width: '100%' }}
           />
-
-          <TouchableOpacity style={styles.bundledBtn} onPress={handleLoadProgram4}>
-            <Sparkles size={14} color={Colors.accent} />
-            <Text style={styles.bundledBtnText}>Or load bundled Snowman – Program 4</Text>
-          </TouchableOpacity>
         </Card>
 
         {fileName ? (
@@ -259,17 +249,6 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textAlign: 'center',
     lineHeight: 19,
-  },
-  bundledBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
-  },
-  bundledBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.accent,
   },
   fileLabel: {
     fontSize: 12,

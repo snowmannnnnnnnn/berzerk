@@ -2,3 +2,9 @@
 node_modules/
 screenshots/
 .expo/
+
+# Personal workout plans
+plans/
+*.plan.json
+*.pdf
+*.docx

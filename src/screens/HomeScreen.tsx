@@ -45,6 +45,7 @@ import {
   WeekDayItem,
 } from '../utils/dateUtils';
 import { estimateRoutineMinutes } from '../utils/restRules';
+import { formatVolume } from '../utils/prCalculator';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
 import { DeloadWindow, PlanMeta, Routine, WorkoutLog } from '../types';
 
@@ -161,6 +162,13 @@ export const HomeScreen: React.FC = () => {
   const isViewingPast = selectedDate < todayStr;
   const nextUpRoutineId = nextUp?.kind === 'workout' ? nextUp.routine.id : null;
   const routineNameMap = new Map(routines.map((r) => [r.id, r.name]));
+
+  let selectedWeekVolume = 0;
+  for (const dayLogs of weekLogsByDate.values()) {
+    for (const log of dayLogs) {
+      selectedWeekVolume += log.totalVolume || 0;
+    }
+  }
 
   const renderWeekDay = (item: WeekDayItem) => {
     const dayLogs = weekLogsByDate.get(item.dateString) || [];
@@ -304,6 +312,13 @@ export const HomeScreen: React.FC = () => {
         </View>
 
         <View style={styles.weekStrip}>{weekDays.map(renderWeekDay)}</View>
+
+        <View style={styles.weekVolumeBar}>
+          <Text style={styles.weekVolumeLabel}>
+            {weekOffset === 0 ? 'This week total volume' : 'Selected week total volume'}
+          </Text>
+          <Text style={styles.weekVolumeValue}>{formatVolume(selectedWeekVolume)}</Text>
+        </View>
 
         {/* Selected Day Section */}
         <View style={styles.sectionHeaderRow}>
@@ -768,7 +783,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: 6,
-    marginBottom: 20,
+    marginBottom: 10,
+  },
+  weekVolumeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    marginBottom: 18,
+  },
+  weekVolumeLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+  },
+  weekVolumeValue: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: Colors.primary,
   },
   weekCell: {
     flex: 1,
