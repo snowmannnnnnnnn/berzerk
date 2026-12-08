@@ -1,74 +1,83 @@
-# 🐺 BERZERK
+# BERZERK
 
-> **Offline-First Strength Tracking & Mesocycle Periodization Engine**  
-> Merging the structured monthly programming and periodization features of **Trainerize** with the live set logging, on-the-fly exercise swapping, and PR mechanics of **Hevy**.
+An offline-first strength training and workout tracking app built with Expo and React Native.
 
----
+Everything lives locally on the device (SQLite on iOS/Android, AsyncStorage on web). Programs are portable `.plan.json` files rather than locked into a backend.
 
-## ⚡ Features
+## What's in it
 
-### 📅 1. Mesocycle & Monthly Calendar Planner (Trainerize-Style)
-- **Monthly Schedule Grid**: Interactive calendar mapping workout splits to specific days of the month.
-- **Auto-Generate Mesocycle**: Choose your split rotation (e.g. *Push → Pull → Legs* or *Upper → Lower*) and training days of the week to automatically populate the entire month.
-- **Daily Lift Recognition**: The Home / Today dashboard immediately displays today's assigned workout and upcoming training sessions.
+**Plans & Scheduling**
+- Import and export training programs as `.plan.json` files.
+- Supports both rolling cycles (e.g. Push / Pull / Legs / Rest) and weekday-pinned schedules (`weeklySchedule` mapped to `mon`–`sun`).
+- Projects upcoming workouts onto the home week strip and monthly calendar.
+- Includes a downloadable starter `.plan.json` template and a markdown format guide inside the Import screen if you want to write or generate your own plan. See [`plan-format/PLAN_FORMAT.md`](plan-format/PLAN_FORMAT.md) and [`plan-format/berzerk-plan.schema.json`](plan-format/berzerk-plan.schema.json) for the spec.
 
-### 🏋️ 2. In-Gym Live Workout Tracker & Set Logger (Hevy-Style)
-- **Ghost Values for Progressive Overload**: Automatically renders your exact weights and reps from the previous session for every exercise.
-- **Set Categorization**: Track **Normal (`N`)**, **Warm-up (`W`)**, **Drop sets (`D`)**, and **Failure sets (`F`)**.
-- **On-the-Fly Exercise Swapping**: Swap any exercise mid-workout (Trainerize style) with instant muscle-group filtered substitutes or free search.
-- **Floating Rest Timer**: Automatic & customizable countdown timer with haptic cues.
-- **Barbell Plate Calculator**: Instant visual breakdown of barbell plates to load per side (in KG or LBS).
+**Live Workout Logging**
+- Shows your previous session's weight and reps inline for each set.
+- Set tags for Normal, Warm-up, Drop, and Failure sets.
+- Mid-workout exercise swapping filtered by muscle group or search.
+- Per-exercise rest timer with haptics and local notifications.
+- Barbell plate calculator (kg / lb).
+- Post-workout summary screen with total volume, duration, and PR count.
 
-### 🏆 3. Personal Record (PR) & 1RM Progression Engine
-- **Automated PR Detection**: Calculates estimated 1-Rep Max (Epley & Brzycki equations), all-time heaviest weight, and max volume.
-- **In-Session PR Celebrations**: Visual badge celebration modal whenever a milestone or all-time PR is broken.
-- **Exercise Strength Curves**: Interactive progression graphs displaying estimated 1RM over time and rep max calculations (1RM, 3RM, 5RM, 8RM, 10RM).
+**History, Editing & Progress**
+- Edit logged sets (weight, reps, add/remove sets) or delete past/today's workouts directly from Home or Calendar; deleting a workout automatically rebuilds PRs and rewinds the cycle pointer if needed.
+- PR tracking for estimated 1RM, heaviest weight, and set volume. The first time you log an exercise sets a baseline; PRs trigger from the second session onward.
+- Bodyweight and measurement logging with a 7-day moving average chart, plus per-entry delete.
+- Pre-seeded exercise catalog with custom exercise creation.
 
-### 📈 4. Body Metrics & 7-Day Rolling Trendlines
-- **Daily Bodyweight Logger**: Log daily weight and body measurements (waist, chest, arms, thighs).
-- **7-Day Moving Average Graph**: Smooths out daily fluid and hydration fluctuations with interactive dual-line trend charts.
+**iOS UI & Widgets**
+- Dark UI built around `expo-glass-effect` / `expo-blur` surfaces and a floating pill tab bar with thumb scrubbing.
+- Home Screen and Lock Screen widgets (`BerzerkNextUpWidget`) via `expo-widgets` showing your next workout and cycle progress (available in native/EAS iOS builds; not loaded in Expo Go).
 
-### 📚 5. 120+ Exercise Catalog
-- Pre-seeded database categorized by primary muscle group, secondary muscles, equipment type, and movement patterns (Squat, Hinge, Push, Pull, Lunge, Core).
-- Custom exercise creator.
+## Stack
 
----
+- React Native 0.88 / Expo SDK 58 / React 19 / TypeScript
+- React Navigation v7 (Native Stack + custom Bottom Tab Bar)
+- `expo-sqlite` (native) and `@react-native-async-storage/async-storage` (web)
+- `react-native-gesture-handler`, `react-native-reanimated`, `react-native-svg`
+- `expo-glass-effect`, `expo-blur`, `expo-haptics`, `expo-notifications`, `expo-widgets`
 
-## 🛠️ Tech Stack & Architecture
+## Running locally
 
-- **Framework**: [React Native](https://reactnative.dev/) with [Expo](https://expo.dev/) (SDK 52) & TypeScript
-- **Navigation**: React Navigation (Bottom Tabs + Native Stack)
-- **Persistence**: Offline-First Local SQLite (`expo-sqlite` with WAL mode & AsyncStorage fallback for web)
-- **UI & Icons**: Custom Dark Theme, Lucide Icons (`lucide-react-native`), and `react-native-svg` Charts
+Requires Node.js 20+ and Expo Go (or an iOS/Android simulator or dev build).
 
----
-
-## 🚀 Getting Started
-
-### 1. Prerequisites
-- [Node.js](https://nodejs.org/) (LTS v20+ recommended)
-- [Expo Go App](https://expo.dev/go) on your iOS or Android device (optional for mobile testing)
-
-### 2. Installation
 ```bash
-# Clone the repository
 git clone https://github.com/snowmannnnnnnnn/berzerk.git
 cd berzerk
-
-# Install dependencies
 npm install
-```
-
-### 3. Run the App
-```bash
-# Start the Expo development server
 npx expo start
-
-# Or directly run in web browser:
-npx expo start --web
 ```
 
----
+Other targets:
 
-## 📜 License
-MIT License. Free to use and build upon.
+```bash
+npm run ios
+npm run android
+npm run web
+```
+
+For native iOS builds with widgets:
+
+```bash
+eas build --platform ios
+```
+
+## Project layout
+
+```text
+plan-format/     .plan.json spec and JSON schema
+src/
+  components/    Shared UI (GlassSurface, PillTabBar, RestBar, modals, etc.)
+  database/      SQLite/web schema and repositories
+  plan/          Plan validator, importer, exporter, starter template
+  screens/       Home, Calendar, Workouts, Progress, ActiveWorkout, etc.
+  theme/         Colors, spacing, radii
+  types/         Shared TypeScript types
+  utils/         Schedule projection, PR/1RM math, plate math
+  widgets/       expo-widgets definitions and state sync
+```
+
+## License
+
+MIT
