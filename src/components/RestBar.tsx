@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Modal } from 'react-native';
 import { Hand, Timer, Minus, Plus, X, CheckCircle2 } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
+import { getNestedRadius } from '../theme/radius';
+import { GlassSurface } from './GlassSurface';
 import { formatCountdown, formatRestShort } from '../utils/restRules';
 
 interface RestBarProps {
@@ -43,7 +45,12 @@ export const RestBar: React.FC<RestBarProps> = ({
           <Text style={styles.dismissHint}>TAP TO RESET</Text>
         </TouchableOpacity>
       ) : isRunning ? (
-        <View style={[styles.bar, styles.barRunning]}>
+        <GlassSurface
+          borderRadius={11}
+          tintColor="rgba(215, 243, 107, 0.20)"
+          blurIntensity={55}
+          style={[styles.bar, styles.barRunning]}
+        >
           <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
           <View style={styles.runningContent}>
             <View style={styles.leftRow}>
@@ -63,7 +70,7 @@ export const RestBar: React.FC<RestBarProps> = ({
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </GlassSurface>
       ) : (
         <View style={styles.bar}>
           <TouchableOpacity style={styles.startArea} onPress={onStart} activeOpacity={0.75}>
@@ -89,7 +96,7 @@ export const RestBar: React.FC<RestBarProps> = ({
         onRequestClose={() => setPickerVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
+          <GlassSurface borderRadius={20} blurIntensity={65} style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <View style={styles.leftRow}>
                 <Timer size={18} color={Colors.primary} />
@@ -137,7 +144,7 @@ export const RestBar: React.FC<RestBarProps> = ({
             </View>
 
             <Text style={styles.savedNote}>Saved to this routine automatically</Text>
-          </View>
+          </GlassSurface>
         </View>
       </Modal>
     </>
@@ -150,7 +157,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
+    borderRadius: 11,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
     paddingVertical: 8,
@@ -274,11 +281,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 340,
-    backgroundColor: Colors.card,
-    borderRadius: 20,
     padding: 20,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
     gap: 16,
   },
   modalHeader: {
@@ -326,7 +329,7 @@ const styles = StyleSheet.create({
   presetBtn: {
     width: '30%',
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: getNestedRadius(20, 1, 20, 10),
     backgroundColor: Colors.cardElevated,
     borderWidth: 1,
     borderColor: Colors.cardBorder,

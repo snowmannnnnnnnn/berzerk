@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Modal,
   FlatList,
+  Platform,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +16,8 @@ import { Save, Plus, Trash2, ArrowLeft, Check, Search, X } from 'lucide-react-na
 import { Colors } from '../theme/colors';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
+import { KeyboardDoneBar, useKeyboardHeight } from '../components/KeyboardDoneBar';
+import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
 import { CycleRepository } from '../database/repositories/cycleRepository';
@@ -31,6 +34,7 @@ export const RoutineEditorScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const routineId: string | undefined = route.params?.routineId;
 
   const [name, setName] = useState('');
@@ -117,7 +121,7 @@ export const RoutineEditorScreen: React.FC = () => {
   const handleSave = async () => {
     setErrorMsg(null);
     if (!name.trim()) {
-      setErrorMsg('Please enter a name for this routine.');
+      setErrorMsg('Enter a routine name (e.g. "Push B" or "Upper A") before saving.');
       return;
     }
     if (routineExercises.length === 0) {
@@ -182,6 +186,7 @@ export const RoutineEditorScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
+      <AmbientBackdrop />
       <View style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}>
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
           <ArrowLeft size={20} color={Colors.text} />
@@ -202,7 +207,15 @@ export const RoutineEditorScreen: React.FC = () => {
         </View>
       ) : null}
 
-      <ScrollView style={styles.formScroll} contentContainerStyle={styles.formContent}>
+      <ScrollView
+        style={styles.formScroll}
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[
+          styles.formContent,
+          keyboardHeight > 0 ? { paddingBottom: keyboardHeight + 76 } : null,
+        ]}
+      >
         <Card style={styles.sectionCard}>
           <View style={styles.labelRow}>
             <Text style={styles.fieldLabel}>ROUTINE NAME</Text>
@@ -273,7 +286,7 @@ export const RoutineEditorScreen: React.FC = () => {
                 <Text style={styles.paramLabel}>SETS</Text>
                 <TextInput
                   style={styles.paramInput}
-                  keyboardType="numeric"
+                  keyboardType="number-pad"
                   value={String(re.targetSets)}
                   onChangeText={(val) => updateExerciseParam(index, 'targetSets', parseInt(val, 10) || 0)}
                 />
@@ -283,7 +296,7 @@ export const RoutineEditorScreen: React.FC = () => {
                 <Text style={styles.paramLabel}>MIN REPS</Text>
                 <TextInput
                   style={styles.paramInput}
-                  keyboardType="numeric"
+                  keyboardType="number-pad"
                   value={String(re.targetRepsMin)}
                   onChangeText={(val) => updateExerciseParam(index, 'targetRepsMin', parseInt(val, 10) || 0)}
                 />
@@ -293,7 +306,7 @@ export const RoutineEditorScreen: React.FC = () => {
                 <Text style={styles.paramLabel}>MAX REPS</Text>
                 <TextInput
                   style={styles.paramInput}
-                  keyboardType="numeric"
+                  keyboardType="number-pad"
                   value={String(re.targetRepsMax)}
                   onChangeText={(val) => updateExerciseParam(index, 'targetRepsMax', parseInt(val, 10) || 0)}
                 />
@@ -303,7 +316,7 @@ export const RoutineEditorScreen: React.FC = () => {
                 <Text style={styles.paramLabel}>REST ({formatRestShort(re.restSeconds || 90)})</Text>
                 <TextInput
                   style={styles.paramInput}
-                  keyboardType="numeric"
+                  keyboardType="number-pad"
                   value={String(re.restSeconds)}
                   onChangeText={(val) => updateExerciseParam(index, 'restSeconds', parseInt(val, 10) || 0)}
                 />
@@ -354,6 +367,8 @@ export const RoutineEditorScreen: React.FC = () => {
             <FlatList
               data={filteredPickerExercises}
               keyExtractor={(item) => item.id}
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ paddingBottom: 30, gap: 8 }}
               renderItem={({ item }) => (
                 <TouchableOpacity
@@ -374,6 +389,7 @@ export const RoutineEditorScreen: React.FC = () => {
           </View>
         </View>
       </Modal>
+      <KeyboardDoneBar label="Routine targets" />
     </View>
   );
 };
@@ -390,7 +406,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 12,
-    backgroundColor: Colors.background,
+    backgroundColor: 'transparent',
     borderBottomWidth: 1,
     borderBottomColor: Colors.cardBorder,
   },

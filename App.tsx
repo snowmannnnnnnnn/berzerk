@@ -1,5 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, StatusBar, ActivityIndicator, Linking } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  StatusBar,
+  ActivityIndicator,
+  Linking,
+  TouchableOpacity,
+} from 'react-native';
 import {
   NavigationContainer,
   DarkTheme,
@@ -24,6 +32,7 @@ import { CalendarScreen } from './src/screens/CalendarScreen';
 import { WorkoutsLibraryScreen } from './src/screens/WorkoutsLibraryScreen';
 import { MetricsScreen } from './src/screens/MetricsScreen';
 import { ActiveWorkoutScreen } from './src/screens/ActiveWorkoutScreen';
+import { WorkoutSummaryScreen } from './src/screens/WorkoutSummaryScreen';
 import { RoutineEditorScreen } from './src/screens/RoutineEditorScreen';
 import { ExerciseDetailScreen } from './src/screens/ExerciseDetailScreen';
 import { CalendarDayScreen } from './src/screens/CalendarDayScreen';
@@ -32,6 +41,48 @@ import { PlanImportScreen } from './src/screens/PlanImportScreen';
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 const navigationRef = createNavigationContainerRef<any>();
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  ErrorBoundaryState
+> {
+  state: ErrorBoundaryState = { hasError: false, errorMessage: '' };
+
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    const msg =
+      error instanceof Error ? error.message : 'Unexpected rendering error occurred.';
+    return { hasError: true, errorMessage: msg };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <View style={styles.errorContainer}>
+          <StatusBar barStyle="light-content" />
+          <View style={styles.errorCard}>
+            <Text style={styles.errorTitle}>Something went wrong</Text>
+            <Text style={styles.errorBody} numberOfLines={6}>
+              {this.state.errorMessage}
+            </Text>
+            <TouchableOpacity
+              style={styles.retryBtn}
+              onPress={() => this.setState({ hasError: false, errorMessage: '' })}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.retryBtnText}>Try Again</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const CustomDarkTheme = {
   ...DarkTheme,
@@ -128,34 +179,48 @@ export default function App() {
 
   return (
     <SafeAreaProvider style={{ flex: 1, backgroundColor: Colors.background }}>
-      <GestureHandlerRootView style={{ flex: 1, backgroundColor: Colors.background }}>
-        <NavigationContainer
-          ref={navigationRef}
-          theme={CustomDarkTheme}
-          onReady={() => {
-            Linking.getInitialURL()
-              .then((url) => handleDeepLink(url))
-              .catch(() => {});
-          }}
-        >
-          <StatusBar barStyle="light-content" />
-          <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
-            <Stack.Screen name="MainTabs" component={TabNavigator} />
-            <Stack.Screen
-              name="ActiveWorkout"
-              component={ActiveWorkoutScreen}
-              options={{
-                animation: 'slide_from_bottom',
-                gestureEnabled: false,
-              }}
-            />
-            <Stack.Screen name="RoutineEditor" component={RoutineEditorScreen} />
-            <Stack.Screen name="ExerciseDetail" component={ExerciseDetailScreen} />
-            <Stack.Screen name="CalendarDay" component={CalendarDayScreen} />
-            <Stack.Screen name="PlanImport" component={PlanImportScreen} />
-          </Stack.Navigator>
-        </NavigationContainer>
-      </GestureHandlerRootView>
+      <AppErrorBoundary>
+        <GestureHandlerRootView style={{ flex: 1, backgroundColor: Colors.background }}>
+          <NavigationContainer
+            ref={navigationRef}
+            theme={CustomDarkTheme}
+            onReady={() => {
+              Linking.getInitialURL()
+                .then((url) => handleDeepLink(url))
+                .catch(() => {});
+            }}
+          >
+            <StatusBar barStyle="light-content" />
+            <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+              <Stack.Screen
+                name="MainTabs"
+                component={TabNavigator}
+                options={{ gestureEnabled: false }}
+              />
+              <Stack.Screen
+                name="ActiveWorkout"
+                component={ActiveWorkoutScreen}
+                options={{
+                  animation: 'slide_from_bottom',
+                  gestureEnabled: false,
+                }}
+              />
+              <Stack.Screen
+                name="WorkoutSummary"
+                component={WorkoutSummaryScreen}
+                options={{
+                  animation: 'slide_from_bottom',
+                  gestureEnabled: false,
+                }}
+              />
+              <Stack.Screen name="RoutineEditor" component={RoutineEditorScreen} />
+              <Stack.Screen name="ExerciseDetail" component={ExerciseDetailScreen} />
+              <Stack.Screen name="CalendarDay" component={CalendarDayScreen} />
+              <Stack.Screen name="PlanImport" component={PlanImportScreen} />
+            </Stack.Navigator>
+          </NavigationContainer>
+        </GestureHandlerRootView>
+      </AppErrorBoundary>
     </SafeAreaProvider>
   );
 }
@@ -180,5 +245,44 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: Colors.textSecondary,
     letterSpacing: 2,
+  },
+  errorContainer: {
+    flex: 1,
+    backgroundColor: Colors.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  errorCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: Colors.card,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    padding: 22,
+    gap: 12,
+  },
+  errorTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: Colors.text,
+  },
+  errorBody: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: Colors.textSecondary,
+  },
+  retryBtn: {
+    backgroundColor: Colors.primary,
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  retryBtnText: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: Colors.buttonText,
   },
 });

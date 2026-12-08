@@ -17,6 +17,7 @@ import { Header } from '../components/Header';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
+import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { CatalogScreen } from './CatalogScreen';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { PlanRepository } from '../database/repositories/planRepository';
@@ -82,8 +83,9 @@ export const WorkoutsLibraryScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
+      <AmbientBackdrop />
       <Header
-        title="WORKOUTS"
+        title="Workouts"
         subtitle="Active plan, routines & exercise catalog"
         rightAction={
           activeTab === 'routines'

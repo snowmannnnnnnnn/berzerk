@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../theme/colors';
+import { GlassSurface } from './GlassSurface';
 
 interface HeaderProps {
   title: string;
@@ -24,8 +25,10 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, safeTop = true,
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       </View>
       {rightAction ? (
-        <TouchableOpacity style={styles.rightButton} onPress={rightAction.onPress} activeOpacity={0.7}>
-          {rightAction.icon}
+        <TouchableOpacity onPress={rightAction.onPress} activeOpacity={0.8}>
+          <GlassSurface interactive borderRadius={13} blurIntensity={50} style={styles.rightGlass}>
+            {rightAction.icon}
+          </GlassSurface>
         </TouchableOpacity>
       ) : null}
     </View>
@@ -38,30 +41,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 12,
-    backgroundColor: Colors.background,
+    paddingBottom: 14,
+    gap: 12,
+    backgroundColor: 'transparent',
   },
   titleContainer: {
     flex: 1,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '800',
+    fontSize: 28,
+    fontWeight: '900',
     color: Colors.text,
-    letterSpacing: 0.5,
+    letterSpacing: -0.4,
   },
   subtitle: {
     fontSize: 13,
     color: Colors.textSecondary,
-    marginTop: 2,
+    marginTop: 3,
     fontWeight: '500',
   },
-  rightButton: {
-    padding: 8,
-    borderRadius: 10,
-    backgroundColor: Colors.cardElevated,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
+  rightGlass: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

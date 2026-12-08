@@ -8,3 +8,13 @@ plans/
 *.plan.json
 *.pdf
 *.docx
+
+# iOS signing credentials & profiles
+certs/
+credentials.json
+*.p12
+*.key
+*.csr
+*.cer
+*.mobileprovision
+*.p8

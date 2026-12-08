@@ -4,6 +4,7 @@ import { getDB, WEB_STORAGE_KEYS } from '../db';
 import { WorkoutLog, SetLog } from '../../types';
 import { addDays, getTodayDateString, getWeekDates, toLocalDateString } from '../../utils/dateUtils';
 import { getGroupName, getGroupStyle } from '../../utils/workoutGroups';
+import { calculate1RM, calculateSetVolume } from '../../utils/prCalculator';
 
 export interface VolumeGroupItem {
   group: string;
@@ -73,6 +74,18 @@ export const WorkoutLogRepository = {
   getLogsForDate: async (dateStr: string): Promise<WorkoutLog[]> => {
     const all = await WorkoutLogRepository.getAll();
     return all.filter((log) => toLocalDateString(new Date(log.startTime)) === dateStr);
+  },
+
+  getLastLogForRoutine: async (
+    routineId: string,
+    excludeLogId?: string
+  ): Promise<WorkoutLog | null> => {
+    if (!routineId) return null;
+    const all = await WorkoutLogRepository.getAll();
+    const sorted = [...all].sort((a, b) => b.startTime.localeCompare(a.startTime));
+    return (
+      sorted.find((log) => log.routineId === routineId && log.id !== excludeLogId) || null
+    );
   },
 
   save: async (
@@ -152,6 +165,107 @@ export const WorkoutLogRepository = {
     }
 
     return populatedWorkout;
+  },
+
+  delete: async (id: string): Promise<void> => {
+    if (Platform.OS === 'web') {
+      const jsonLogs = await AsyncStorage.getItem(WEB_STORAGE_KEYS.WORKOUT_LOGS);
+      const jsonSets = await AsyncStorage.getItem(WEB_STORAGE_KEYS.SET_LOGS);
+      const logs: WorkoutLog[] = jsonLogs ? JSON.parse(jsonLogs) : [];
+      const sets: SetLog[] = jsonSets ? JSON.parse(jsonSets) : [];
+      await AsyncStorage.setItem(
+        WEB_STORAGE_KEYS.WORKOUT_LOGS,
+        JSON.stringify(logs.filter((l) => l.id !== id))
+      );
+      await AsyncStorage.setItem(
+        WEB_STORAGE_KEYS.SET_LOGS,
+        JSON.stringify(sets.filter((s) => s.workoutLogId !== id))
+      );
+      return;
+    }
+
+    const db = getDB();
+    if (db) {
+      db.withTransactionSync(() => {
+        db.runSync(`DELETE FROM set_logs WHERE workoutLogId = ?;`, [id]);
+        db.runSync(`DELETE FROM workout_logs WHERE id = ?;`, [id]);
+      });
+    }
+  },
+
+  updateSets: async (
+    workoutLogId: string,
+    sets: { id?: string; exerciseId: string; setNumber: number; weight: number; reps: number }[]
+  ): Promise<void> => {
+    const cleanSets = sets.filter((s) => s.reps > 0 && s.weight >= 0);
+    const totalVolume = Math.round(
+      cleanSets.reduce((acc, s) => acc + calculateSetVolume(s.weight, s.reps), 0)
+    );
+    const totalSets = cleanSets.length;
+    const nowStamp = Date.now();
+
+    const normalizedSets: SetLog[] = cleanSets.map((s, idx) => ({
+      id: s.id || `slog_${workoutLogId}_${idx}_${nowStamp}`,
+      workoutLogId,
+      exerciseId: s.exerciseId,
+      setNumber: s.setNumber,
+      setType: 'N',
+      weight: s.weight,
+      reps: s.reps,
+      isCompleted: true,
+      estimatedOneRepMax: calculate1RM(s.weight, s.reps),
+      isPr: false,
+    }));
+
+    if (Platform.OS === 'web') {
+      const jsonLogs = await AsyncStorage.getItem(WEB_STORAGE_KEYS.WORKOUT_LOGS);
+      const jsonSets = await AsyncStorage.getItem(WEB_STORAGE_KEYS.SET_LOGS);
+      const logs: WorkoutLog[] = jsonLogs ? JSON.parse(jsonLogs) : [];
+      const allSets: SetLog[] = jsonSets ? JSON.parse(jsonSets) : [];
+
+      const updatedLogs = logs.map((l) =>
+        l.id === workoutLogId ? { ...l, totalVolume, totalSets } : l
+      );
+      const remainingSets = allSets.filter((s) => s.workoutLogId !== workoutLogId);
+
+      await AsyncStorage.setItem(WEB_STORAGE_KEYS.WORKOUT_LOGS, JSON.stringify(updatedLogs));
+      await AsyncStorage.setItem(
+        WEB_STORAGE_KEYS.SET_LOGS,
+        JSON.stringify([...normalizedSets, ...remainingSets])
+      );
+      return;
+    }
+
+    const db = getDB();
+    if (db) {
+      db.withTransactionSync(() => {
+        db.runSync(`DELETE FROM set_logs WHERE workoutLogId = ?;`, [workoutLogId]);
+        for (const s of normalizedSets) {
+          db.runSync(
+            `INSERT INTO set_logs (id, workoutLogId, exerciseId, setNumber, setType, weight, reps, rpe, isCompleted, estimatedOneRepMax, isPr, prType)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+            [
+              s.id,
+              workoutLogId,
+              s.exerciseId,
+              s.setNumber,
+              s.setType,
+              s.weight,
+              s.reps,
+              null,
+              1,
+              s.estimatedOneRepMax,
+              0,
+              null,
+            ]
+          );
+        }
+        db.runSync(
+          `UPDATE workout_logs SET totalVolume = ?, totalSets = ? WHERE id = ?;`,
+          [totalVolume, totalSets, workoutLogId]
+        );
+      });
+    }
   },
 
   getPreviousSetsForExercise: async (exerciseId: string): Promise<SetLog[]> => {

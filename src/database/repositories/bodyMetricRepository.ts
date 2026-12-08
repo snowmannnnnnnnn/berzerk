@@ -66,6 +66,22 @@ export const BodyMetricRepository = {
     return newMetric;
   },
 
+  delete: async (id: string): Promise<void> => {
+    if (Platform.OS === 'web') {
+      const all = await BodyMetricRepository.getAll();
+      await AsyncStorage.setItem(
+        WEB_STORAGE_KEYS.METRICS,
+        JSON.stringify(all.filter((m) => m.id !== id))
+      );
+      return;
+    }
+
+    const db = getDB();
+    if (db) {
+      db.runSync(`DELETE FROM body_metrics WHERE id = ?;`, [id]);
+    }
+  },
+
   getRollingAverages: async (): Promise<{ date: string; weight: number; rollingAvg: number }[]> => {
     const all = await BodyMetricRepository.getAll();
     // Sort chronological (oldest to newest)

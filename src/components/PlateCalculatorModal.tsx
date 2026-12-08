@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Modal, TouchableOpacity, TextInput } from 'react-native';
-import { Disc, X, Check } from 'lucide-react-native';
+import { View, Text, StyleSheet, Modal, TouchableOpacity, TextInput, ScrollView } from 'react-native';
+import { Disc, X } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
+import { getNestedRadius } from '../theme/radius';
+import { GlassSurface } from './GlassSurface';
+import { KeyboardDoneBar } from './KeyboardDoneBar';
 import { calculatePlates } from '../utils/plateCalculator';
 
 interface PlateCalculatorModalProps {
@@ -30,7 +33,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={styles.container}>
+        <GlassSurface borderRadius={20} blurIntensity={65} style={styles.container}>
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
               <Disc size={20} color={Colors.primary} />
@@ -41,14 +44,17 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
             </TouchableOpacity>
           </View>
 
+          {/* Explicit label above input */}
+          <Text style={styles.inputFieldLabel}>TARGET WEIGHT ({currentUnit.toUpperCase()})</Text>
+
           {/* Target Weight Input & Unit Toggle */}
           <View style={styles.inputRow}>
             <TextInput
               style={styles.input}
               value={weight}
               onChangeText={setWeight}
-              keyboardType="numeric"
-              placeholder="Target Weight"
+              keyboardType="decimal-pad"
+              placeholder="e.g. 100"
               placeholderTextColor={Colors.textMuted}
             />
             <View style={styles.unitToggle}>
@@ -110,8 +116,9 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
               * Remaining un-plated weight: {breakdown.remainder} {currentUnit}
             </Text>
           ) : null}
-        </View>
+        </GlassSurface>
       </View>
+      <KeyboardDoneBar inModal label="Target weight" />
     </Modal>
   );
 };
@@ -144,11 +151,14 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: Colors.card,
-    borderRadius: 20,
     padding: 24,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
+  },
+  inputFieldLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Colors.textSecondary,
+    letterSpacing: 0.6,
+    marginBottom: 6,
   },
   header: {
     flexDirection: 'row',
@@ -214,7 +224,7 @@ const styles = StyleSheet.create({
   summaryBox: {
     flexDirection: 'row',
     backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
+    borderRadius: getNestedRadius(20, 1, 24, 12),
     padding: 12,
     marginBottom: 16,
     borderWidth: 1,

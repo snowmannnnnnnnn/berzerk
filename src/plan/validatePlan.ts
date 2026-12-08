@@ -1,5 +1,13 @@
 import { EquipmentType, MovementPattern, MuscleGroup, SetType } from '../types';
-import { PlanFileV1, PlanValidationError, PlanValidationResult } from './planTypes';
+import {
+  PlanFileV1,
+  PlanValidationError,
+  PlanValidationResult,
+  WeekdayKey,
+  WeeklySchedule,
+} from './planTypes';
+
+const VALID_WEEKDAYS: WeekdayKey[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -228,6 +236,26 @@ export function validatePlan(raw: unknown): PlanValidationResult {
     });
   }
 
+  // weeklySchedule
+  if (raw.weeklySchedule !== undefined) {
+    if (!isPlainObject(raw.weeklySchedule)) {
+      push('weeklySchedule', 'Must be an object mapping weekdays (mon..sun) to day IDs or null.');
+    } else {
+      for (const [key, val] of Object.entries(raw.weeklySchedule)) {
+        if (!VALID_WEEKDAYS.includes(key as WeekdayKey)) {
+          push(`weeklySchedule.${key}`, `Invalid weekday key "${key}". Use one of: ${VALID_WEEKDAYS.join(', ')}.`);
+          continue;
+        }
+        if (val !== null && (typeof val !== 'string' || (val !== 'rest' && !dayIds.has(val)))) {
+          push(
+            `weeklySchedule.${key}`,
+            `Unknown day id "${String(val)}" (must match a days[].id, "rest", or null).`
+          );
+        }
+      }
+    }
+  }
+
   // restRules
   if (raw.restRules !== undefined) {
     if (!isPlainObject(raw.restRules)) {
@@ -291,8 +319,17 @@ export function validatePlan(raw: unknown): PlanValidationResult {
 
   // Strip warm-up sets and normalize remaining sets as working sets ('N')
   const rawPlan = raw as unknown as PlanFileV1;
+  let normalizedWeekly: WeeklySchedule | undefined;
+  if (isPlainObject(raw.weeklySchedule)) {
+    normalizedWeekly = {};
+    for (const [key, val] of Object.entries(raw.weeklySchedule)) {
+      normalizedWeekly[key as WeekdayKey] = val === 'rest' ? null : (val as string | null);
+    }
+  }
+
   const normalizedPlan: PlanFileV1 = {
     ...rawPlan,
+    ...(normalizedWeekly ? { weeklySchedule: normalizedWeekly } : {}),
     days: rawPlan.days.map((day) => ({
       ...day,
       exercises: day.exercises.map((ex) => ({

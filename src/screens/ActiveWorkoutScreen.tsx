@@ -11,6 +11,7 @@ import {
   Vibration,
   Platform,
   useWindowDimensions,
+  Keyboard,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,15 +24,17 @@ import {
   X,
   FileText,
   ChevronLeft,
-  Award,
-  Flame,
   ClipboardPaste,
   Check,
 } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
+import { getNestedRadius } from '../theme/radius';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
+import { GlassSurface, GlassGroup } from '../components/GlassSurface';
+import { AmbientBackdrop } from '../components/AmbientBackdrop';
+import { KeyboardDoneBar, useKeyboardHeight } from '../components/KeyboardDoneBar';
 import { RestBar } from '../components/RestBar';
 import { RestTimerModal } from '../components/RestTimerModal';
 import { PlateCalculatorModal } from '../components/PlateCalculatorModal';
@@ -39,12 +42,13 @@ import { SwapExerciseModal } from '../components/SwapExerciseModal';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
-import { PRRepository } from '../database/repositories/prRepository';
+import { ExercisePRHit, PRRepository } from '../database/repositories/prRepository';
 import { CycleRepository } from '../database/repositories/cycleRepository';
 import { calculate1RM, calculateSetVolume, formatVolume } from '../utils/prCalculator';
 import { formatCountdown, getMinWorkingReps, resolveRestSeconds } from '../utils/restRules';
 import { syncBerzerkWidgets } from '../widgets/syncWidgets';
 import { DeloadWindow, Exercise, RestRules, SetLog } from '../types';
+import { WorkoutSummaryData, WorkoutSummaryExercise } from './WorkoutSummaryScreen';
 
 interface ActiveSetItem {
   id: string;
@@ -110,13 +114,6 @@ export const ActiveWorkoutScreen: React.FC = () => {
 
   // Finish & Alerts
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-  const [finishSummary, setFinishSummary] = useState<{
-    setsCount: number;
-    totalVolume: number;
-    durationMinutes: number;
-    prCount: number;
-    savedToPlan: boolean;
-  } | null>(null);
 
   useEffect(() => {
     loadInitialData();
@@ -453,12 +450,42 @@ export const ActiveWorkoutScreen: React.FC = () => {
 
   const handleFinishWorkout = async () => {
     setErrorBanner(null);
+    Keyboard.dismiss();
+
+    const prevRoutineLog = routineId
+      ? await WorkoutLogRepository.getLastLogForRoutine(routineId)
+      : null;
+
+    const prevExStats = new Map<string, { volume: number; best1RM: number }>();
+    if (prevRoutineLog?.sets) {
+      for (const ps of prevRoutineLog.sets) {
+        if (!ps.isCompleted) continue;
+        const curr = prevExStats.get(ps.exerciseId) || { volume: 0, best1RM: 0 };
+        curr.volume += calculateSetVolume(ps.weight, ps.reps);
+        if (ps.estimatedOneRepMax > curr.best1RM) {
+          curr.best1RM = ps.estimatedOneRepMax;
+        }
+        prevExStats.set(ps.exerciseId, curr);
+      }
+    }
+
     const loggedSets: Omit<SetLog, 'id' | 'workoutLogId'>[] = [];
+    const prsHit: ExercisePRHit[] = [];
+    const exerciseSummaries: WorkoutSummaryExercise[] = [];
     let totalVolume = 0;
-    let prCount = 0;
+    let baselineCount = 0;
 
     for (const ex of activeExercises) {
       let loggedSetNum = 0;
+      let exVolume = 0;
+      let bestWeight = 0;
+      let bestReps = 0;
+      let best1RM = 0;
+      let best1RMWeight = 0;
+      let best1RMReps = 0;
+      let topRepsAny = 0;
+      const startSetIdx = loggedSets.length;
+
       for (const s of ex.sets) {
         const reps = parseInt(s.reps, 10) || 0;
         if (reps <= 0) continue;
@@ -466,17 +493,17 @@ export const ActiveWorkoutScreen: React.FC = () => {
         loggedSetNum++;
         const weight = parseFloat(s.weight) || 0;
         const e1rm = calculate1RM(weight, reps);
-        totalVolume += calculateSetVolume(weight, reps);
+        exVolume += calculateSetVolume(weight, reps);
 
-        let isPr = false;
-        let prType: SetLog['prType'];
-        if (weight > 0) {
-          const prCheck = await PRRepository.checkAndRecordPR(ex.exercise.id, weight, reps, e1rm);
-          if (prCheck.isPR && prCheck.prType) {
-            isPr = true;
-            prType = prCheck.prType;
-            prCount++;
-          }
+        if (reps > topRepsAny) topRepsAny = reps;
+        if (weight > bestWeight || (weight === bestWeight && reps > bestReps)) {
+          bestWeight = weight;
+          bestReps = reps;
+        }
+        if (e1rm > best1RM) {
+          best1RM = e1rm;
+          best1RMWeight = weight;
+          best1RMReps = reps;
         }
 
         loggedSets.push({
@@ -488,14 +515,78 @@ export const ActiveWorkoutScreen: React.FC = () => {
           rpe: parseFloat(s.rpe) || undefined,
           isCompleted: true,
           estimatedOneRepMax: e1rm,
-          isPr,
-          prType,
+          isPr: false,
         });
       }
+
+      if (loggedSetNum === 0) continue;
+      totalVolume += exVolume;
+
+      let exHasPR = false;
+      let isBaseline = false;
+
+      if (bestWeight > 0) {
+        const evalRes = await PRRepository.evaluateExerciseSessionPRs({
+          exerciseId: ex.exercise.id,
+          exerciseName: ex.exercise.name,
+          bestWeight,
+          bestReps,
+          best1RM,
+          best1RMWeight,
+          best1RMReps,
+        });
+        isBaseline = evalRes.isBaseline;
+        if (isBaseline) baselineCount += 1;
+
+        if (evalRes.prHits.length > 0) {
+          exHasPR = true;
+          prsHit.push(...evalRes.prHits);
+          const primaryPr = evalRes.prHits[0];
+          for (let i = startSetIdx; i < loggedSets.length; i++) {
+            const ls = loggedSets[i];
+            if (
+              (primaryPr.prType === '1RM' && ls.estimatedOneRepMax === best1RM) ||
+              (primaryPr.prType === 'Weight' && ls.weight === bestWeight)
+            ) {
+              ls.isPr = true;
+              ls.prType = primaryPr.prType;
+            }
+          }
+        }
+      }
+
+      const prevStats = prevExStats.get(ex.exercise.id);
+      const prevVolume = prevStats && prevStats.volume > 0 ? Math.round(prevStats.volume) : null;
+      const volumeDeltaPct =
+        prevVolume !== null
+          ? Math.round(((exVolume - prevVolume) / prevVolume) * 1000) / 10
+          : null;
+      const prevBest1RM =
+        prevStats && prevStats.best1RM > 0 ? Math.round(prevStats.best1RM * 10) / 10 : null;
+      const e1rmDeltaPct =
+        prevBest1RM !== null && best1RM > 0
+          ? Math.round(((best1RM - prevBest1RM) / prevBest1RM) * 1000) / 10
+          : null;
+
+      exerciseSummaries.push({
+        exerciseId: ex.exercise.id,
+        exerciseName: ex.exercise.name,
+        setsCount: loggedSetNum,
+        topWeight: bestWeight,
+        topReps: bestWeight > 0 ? bestReps : topRepsAny,
+        best1RM,
+        volume: Math.round(exVolume),
+        prevVolume,
+        volumeDeltaPct,
+        prevBest1RM,
+        e1rmDeltaPct,
+        isBaseline,
+        hasPR: exHasPR,
+      });
     }
 
     if (loggedSets.length === 0) {
-      setErrorBanner('Enter reps for at least one set before finishing.');
+      setErrorBanner('Enter reps above 0 on at least one working set (e.g. 6 reps) before finishing.');
       return;
     }
 
@@ -510,7 +601,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
       durationMinutes,
       totalVolume,
       totalSets: loggedSets.length,
-      prCount,
+      prCount: prsHit.length,
       notes: '',
       rating: 5,
       sets: loggedSets,
@@ -522,32 +613,48 @@ export const ActiveWorkoutScreen: React.FC = () => {
     syncBerzerkWidgets().catch(() => {});
     stopRest();
 
-    setFinishSummary({
-      setsCount: loggedSets.length,
-      totalVolume,
-      durationMinutes,
-      prCount,
-      savedToPlan: false,
-    });
-  };
+    const prevSessionVolume =
+      prevRoutineLog && prevRoutineLog.totalVolume > 0
+        ? Math.round(prevRoutineLog.totalVolume)
+        : null;
+    const sessionVolumeDeltaKg =
+      prevSessionVolume !== null ? Math.round(totalVolume - prevSessionVolume) : null;
+    const sessionVolumeDeltaPct =
+      prevSessionVolume !== null && sessionVolumeDeltaKg !== null
+        ? Math.round((sessionVolumeDeltaKg / prevSessionVolume) * 1000) / 10
+        : null;
 
-  const handleSaveSessionToPlan = async () => {
-    if (!routineId || !finishSummary) return;
-    await RoutineRepository.saveSessionAsRoutine(
+    const summary: WorkoutSummaryData = {
+      workoutName,
+      durationMinutes,
+      totalVolume: Math.round(totalVolume),
+      totalSets: loggedSets.length,
+      prevSessionVolume,
+      sessionVolumeDeltaKg,
+      sessionVolumeDeltaPct,
+      baselineCount,
+      prsHit,
+      exercises: exerciseSummaries,
+    };
+
+    const editedExercises = activeExercises.map((ex) => ({
+      exerciseId: ex.exercise.id,
+      restSeconds: ex.restSeconds,
+      model: ex.model,
+      notes: ex.notes,
+      sets: ex.sets.map((s) => ({
+        setType: 'N' as const,
+        repsMin: s.targetRepsMin,
+        repsMax: s.targetRepsMax,
+      })),
+    }));
+
+    navigation.replace('WorkoutSummary', {
+      summary,
       routineId,
-      activeExercises.map((ex) => ({
-        exerciseId: ex.exercise.id,
-        restSeconds: ex.restSeconds,
-        model: ex.model,
-        notes: ex.notes,
-        sets: ex.sets.map((s) => ({
-          setType: 'N',
-          repsMin: s.targetRepsMin,
-          repsMax: s.targetRepsMax,
-        })),
-      }))
-    );
-    setFinishSummary({ ...finishSummary, savedToPlan: true });
+      hasSessionEdits,
+      editedExercises,
+    });
   };
 
   const buildExerciseSubtitle = (exItem: ActiveExerciseItem) => {
@@ -581,14 +688,23 @@ export const ActiveWorkoutScreen: React.FC = () => {
   const modalExerciseIndex = activeRest ? activeRest.exIndex : 0;
   const modalExercise = activeExercises[modalExerciseIndex];
   const cardMinHeight = Math.max(380, Math.round(windowHeight * 0.66));
+  const innerCardRadius = getNestedRadius(22, 1, 18, 11);
+  const keyboardHeight = useKeyboardHeight();
 
   return (
     <View style={styles.container}>
-      {/* Top Bar with iPhone 16 Pro Safe Area */}
-      <View style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}>
+      <AmbientBackdrop />
+      {/* Floating Liquid Glass Top Bar with iPhone 16 Pro Safe Area */}
+      <GlassSurface
+        borderRadius={0}
+        blurIntensity={65}
+        style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}
+      >
         <View style={styles.topBarLeft}>
-          <TouchableOpacity style={styles.backIconBtn} onPress={() => navigation.goBack()}>
-            <ChevronLeft size={20} color={Colors.text} />
+          <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.8}>
+            <GlassSurface interactive borderRadius={12} style={styles.backIconBtn}>
+              <ChevronLeft size={20} color={Colors.text} />
+            </GlassSurface>
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <View style={styles.titleRow}>
@@ -606,27 +722,41 @@ export const ActiveWorkoutScreen: React.FC = () => {
           </View>
         </View>
 
-        <View style={styles.topBarActions}>
+        <GlassGroup spacing={8} style={styles.topBarActions}>
           <TouchableOpacity
-            style={styles.quickToolBtn}
             onPress={() => setPlateCalcVisible(true)}
             activeOpacity={0.8}
           >
-            <Disc size={18} color={Colors.text} />
+            <GlassSurface interactive borderRadius={12} style={styles.quickToolBtn}>
+              <Disc size={18} color={Colors.text} />
+            </GlassSurface>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.quickToolBtn, globalRemaining !== null && globalRemaining > 0 && styles.timerBtnLive]}
             onPress={() => setRestModalVisible(true)}
             activeOpacity={0.8}
           >
-            <Timer size={18} color={Colors.primary} />
-            {globalRemaining !== null && globalRemaining > 0 ? (
-              <Text style={styles.topRestCountdown}>{formatCountdown(globalRemaining)}</Text>
-            ) : null}
+            <GlassSurface
+              interactive
+              borderRadius={12}
+              tintColor={
+                globalRemaining !== null && globalRemaining > 0
+                  ? 'rgba(215, 243, 107, 0.22)'
+                  : undefined
+              }
+              style={[
+                styles.quickToolBtn,
+                globalRemaining !== null && globalRemaining > 0 && styles.timerBtnLive,
+              ]}
+            >
+              <Timer size={18} color={Colors.primary} />
+              {globalRemaining !== null && globalRemaining > 0 ? (
+                <Text style={styles.topRestCountdown}>{formatCountdown(globalRemaining)}</Text>
+              ) : null}
+            </GlassSurface>
           </TouchableOpacity>
           <Button title="FINISH" size="sm" variant="primary" onPress={handleFinishWorkout} />
-        </View>
-      </View>
+        </GlassGroup>
+      </GlassSurface>
 
       {errorBanner ? (
         <View style={styles.errorBanner}>
@@ -639,7 +769,12 @@ export const ActiveWorkoutScreen: React.FC = () => {
 
       <ScrollView
         style={styles.scrollList}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(40, insets.bottom + 24) }]}
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(40, insets.bottom + 24) + (keyboardHeight > 0 ? keyboardHeight + 76 : 0) },
+        ]}
       >
         {activeExercises.map((exItem, exIdx) => {
           const noteBody = [exItem.notes, exItem.exercise.instructions].filter(Boolean).join('\n\n');
@@ -687,42 +822,47 @@ export const ActiveWorkoutScreen: React.FC = () => {
                   </View>
                 </View>
 
-                <View style={styles.exHeaderActions}>
-                  <TouchableOpacity
-                    style={[
-                      styles.iconActionBtn,
-                      !hasPrevious && styles.iconActionBtnDisabled,
-                      justPasted && styles.iconActionBtnSuccess,
-                    ]}
-                    disabled={!hasPrevious}
-                    onPress={() => handlePastePrevious(exIdx)}
-                    accessibilityLabel="Paste previous workout numbers"
-                  >
-                    {justPasted ? (
-                      <Check size={16} color={Colors.success} />
-                    ) : (
-                      <ClipboardPaste size={16} color={hasPrevious ? Colors.primary : Colors.textDisabled} />
-                    )}
-                  </TouchableOpacity>
+                <View style={styles.exHeaderRightCol}>
+                  <View style={styles.exHeaderActions}>
+                    <TouchableOpacity
+                      style={[
+                        styles.iconActionBtn,
+                        !hasPrevious && styles.iconActionBtnDisabled,
+                        justPasted && styles.iconActionBtnSuccess,
+                      ]}
+                      disabled={!hasPrevious}
+                      onPress={() => handlePastePrevious(exIdx)}
+                      accessibilityLabel="Paste previous workout numbers"
+                    >
+                      {justPasted ? (
+                        <Check size={16} color={Colors.success} />
+                      ) : (
+                        <ClipboardPaste size={16} color={hasPrevious ? Colors.primary : Colors.textDisabled} />
+                      )}
+                    </TouchableOpacity>
 
-                  {noteBody ? (
+                    {noteBody ? (
+                      <TouchableOpacity
+                        style={styles.iconActionBtn}
+                        onPress={() => setNotesModalData({ title: exItem.exercise.name, notes: noteBody })}
+                      >
+                        <FileText size={16} color={Colors.sky} />
+                      </TouchableOpacity>
+                    ) : null}
+
                     <TouchableOpacity
                       style={styles.iconActionBtn}
-                      onPress={() => setNotesModalData({ title: exItem.exercise.name, notes: noteBody })}
+                      onPress={() => {
+                        setSwapTargetIndex(exIdx);
+                        setSwapModalVisible(true);
+                      }}
                     >
-                      <FileText size={16} color={Colors.sky} />
+                      <RefreshCw size={15} color={Colors.primary} />
                     </TouchableOpacity>
+                  </View>
+                  {!hasPrevious ? (
+                    <Text style={styles.disabledActionHint}>No prev log yet</Text>
                   ) : null}
-
-                  <TouchableOpacity
-                    style={styles.iconActionBtn}
-                    onPress={() => {
-                      setSwapTargetIndex(exIdx);
-                      setSwapModalVisible(true);
-                    }}
-                  >
-                    <RefreshCw size={15} color={Colors.primary} />
-                  </TouchableOpacity>
                 </View>
               </View>
 
@@ -758,8 +898,8 @@ export const ActiveWorkoutScreen: React.FC = () => {
                     </Text>
 
                     <TextInput
-                      style={styles.numericInput}
-                      keyboardType="numeric"
+                      style={[styles.numericInput, { borderRadius: innerCardRadius }]}
+                      keyboardType="number-pad"
                       placeholder={set.targetRepsLabel}
                       placeholderTextColor={Colors.textMuted}
                       value={set.reps}
@@ -771,8 +911,8 @@ export const ActiveWorkoutScreen: React.FC = () => {
                     />
 
                     <TextInput
-                      style={styles.numericInput}
-                      keyboardType="numeric"
+                      style={[styles.numericInput, { borderRadius: innerCardRadius }]}
+                      keyboardType="decimal-pad"
                       placeholder="0"
                       placeholderTextColor={Colors.textMuted}
                       value={set.weight}
@@ -794,10 +934,10 @@ export const ActiveWorkoutScreen: React.FC = () => {
                 </TouchableOpacity>
                 {exItem.sets.length > 1 ? (
                   <TouchableOpacity
-                    style={styles.removeSetBtn}
+                    style={[styles.removeSetBtn, { borderRadius: getNestedRadius(22, 1, 18, 9) }]}
                     onPress={() => handleRemoveSet(exIdx, exItem.sets.length - 1)}
                   >
-                    <Trash2 size={14} color={Colors.textMuted} />
+                    <Trash2 size={14} color={Colors.danger} />
                     <Text style={styles.removeSetText}>Remove last</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -852,7 +992,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
         onRequestClose={() => setNotesModalData(null)}
       >
         <View style={styles.centerOverlay}>
-          <View style={styles.notesCard}>
+          <GlassSurface borderRadius={22} blurIntensity={65} style={styles.notesCard}>
             <View style={styles.modalHeader}>
               <View style={styles.titleRow}>
                 <FileText size={18} color={Colors.sky} />
@@ -868,67 +1008,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
               <Text style={styles.notesBody}>{notesModalData?.notes}</Text>
             </ScrollView>
             <Button title="Close" variant="primary" size="sm" onPress={() => setNotesModalData(null)} />
-          </View>
-        </View>
-      </Modal>
-
-      {/* Finish Workout Summary Modal */}
-      <Modal visible={finishSummary !== null} transparent animationType="fade">
-        <View style={styles.centerOverlay}>
-          <View style={styles.finishCard}>
-            <View style={styles.finishIconCircle}>
-              <Flame size={28} color={Colors.buttonText} />
-            </View>
-            <Text style={styles.finishTitle}>Workout Complete!</Text>
-            <Text style={styles.finishSub}>{workoutName}</Text>
-
-            <View style={styles.finishStatsRow}>
-              <View style={styles.finishStatBox}>
-                <Text style={styles.finishStatVal}>{finishSummary?.durationMinutes ?? 0}m</Text>
-                <Text style={styles.finishStatLabel}>DURATION</Text>
-              </View>
-              <View style={styles.finishStatBox}>
-                <Text style={styles.finishStatVal}>{finishSummary?.setsCount ?? 0}</Text>
-                <Text style={styles.finishStatLabel}>SETS</Text>
-              </View>
-              <View style={styles.finishStatBox}>
-                <Text style={styles.finishStatVal}>{Math.round(finishSummary?.totalVolume ?? 0)}</Text>
-                <Text style={styles.finishStatLabel}>KG VOL</Text>
-              </View>
-            </View>
-
-            {finishSummary && finishSummary.prCount > 0 ? (
-              <View style={styles.finishPrPill}>
-                <Award size={15} color={Colors.gold} />
-                <Text style={styles.finishPrText}>
-                  {finishSummary.prCount} new Personal Record{finishSummary.prCount > 1 ? 's' : ''}!
-                </Text>
-              </View>
-            ) : null}
-
-            <Button
-              title="Done"
-              variant="primary"
-              size="lg"
-              onPress={() => {
-                setFinishSummary(null);
-                navigation.navigate('MainTabs', { screen: 'Home' });
-              }}
-              style={{ width: '100%' }}
-            />
-
-            {hasSessionEdits && routineId ? (
-              <TouchableOpacity
-                style={styles.savePlanLink}
-                disabled={finishSummary?.savedToPlan}
-                onPress={handleSaveSessionToPlan}
-              >
-                <Text style={styles.savePlanLinkText}>
-                  {finishSummary?.savedToPlan ? 'Saved changes to plan ✓' : 'Save changes to plan'}
-                </Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
+          </GlassSurface>
         </View>
       </Modal>
 
@@ -940,7 +1020,11 @@ export const ActiveWorkoutScreen: React.FC = () => {
         onRequestClose={() => setAddExModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContainer, { paddingBottom: Math.max(20, insets.bottom + 12) }]}>
+          <GlassSurface
+            borderRadius={24}
+            blurIntensity={65}
+            style={[styles.modalContainer, { paddingBottom: Math.max(20, insets.bottom + 12) }]}
+          >
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>ADD EXERCISE</Text>
               <TouchableOpacity onPress={() => setAddExModalVisible(false)}>
@@ -959,7 +1043,24 @@ export const ActiveWorkoutScreen: React.FC = () => {
             <FlatList
               data={filteredAddExercises}
               keyExtractor={(item) => item.id}
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ gap: 8, paddingBottom: 30 }}
+              ListEmptyComponent={
+                <View style={styles.emptySearchBox}>
+                  <Text style={styles.emptySearchText}>
+                    No exercises found{exSearch ? ` for "${exSearch}"` : ''}.
+                  </Text>
+                  {exSearch ? (
+                    <TouchableOpacity
+                      style={styles.clearSearchBtn}
+                      onPress={() => setExSearch('')}
+                    >
+                      <Text style={styles.clearSearchBtnText}>Clear search</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              }
               renderItem={({ item }) => (
                 <TouchableOpacity
                   style={styles.pickerItem}
@@ -975,9 +1076,10 @@ export const ActiveWorkoutScreen: React.FC = () => {
                 </TouchableOpacity>
               )}
             />
-          </View>
+          </GlassSurface>
         </View>
       </Modal>
+      <KeyboardDoneBar label="Set weight / reps" />
     </View>
   );
 };
@@ -993,9 +1095,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 14,
     paddingBottom: 12,
-    backgroundColor: Colors.background,
+    borderWidth: 0,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.cardBorder,
+    borderBottomColor: 'rgba(255, 255, 255, 0.12)',
     gap: 8,
   },
   topBarLeft: {
@@ -1005,12 +1107,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   backIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: Colors.cardElevated,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1059,14 +1157,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     padding: 8,
-    borderRadius: 10,
-    backgroundColor: Colors.cardElevated,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
   },
   timerBtnLive: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.primarySoft,
+    borderColor: Colors.primaryBorder,
     paddingHorizontal: 10,
   },
   topRestCountdown: {
@@ -1154,10 +1247,19 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Colors.textMuted,
   },
+  exHeaderRightCol: {
+    alignItems: 'flex-end',
+    gap: 4,
+  },
   exHeaderActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
+  },
+  disabledActionHint: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: Colors.textMuted,
   },
   iconActionBtn: {
     width: 34,
@@ -1267,128 +1369,69 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     paddingVertical: 6,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 69, 58, 0.35)',
+    backgroundColor: 'rgba(255, 69, 58, 0.10)',
   },
   removeSetText: {
     fontSize: 12,
-    fontWeight: '700',
-    color: Colors.textMuted,
+    fontWeight: '800',
+    color: Colors.danger,
   },
   centerOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.85)',
+    backgroundColor: 'rgba(0, 0, 0, 0.80)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
   },
   notesCard: {
     width: '100%',
-    maxWidth: 380,
-    backgroundColor: Colors.card,
-    borderRadius: 20,
+    maxWidth: 420,
     padding: 20,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
     gap: 14,
   },
   notesBody: {
     fontSize: 14,
-    lineHeight: 20,
+    lineHeight: 22,
+    maxWidth: 520,
     color: Colors.textSecondary,
-  },
-  finishCard: {
-    width: '100%',
-    maxWidth: 370,
-    backgroundColor: Colors.card,
-    borderRadius: 24,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    alignItems: 'center',
-    gap: 12,
-  },
-  finishIconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  finishTitle: {
-    fontSize: 22,
-    fontWeight: '900',
-    color: Colors.text,
-  },
-  finishSub: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  finishStatsRow: {
-    flexDirection: 'row',
-    width: '100%',
-    gap: 8,
-    marginVertical: 6,
-  },
-  finishStatBox: {
-    flex: 1,
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-  },
-  finishStatVal: {
-    fontSize: 18,
-    fontWeight: '900',
-    color: Colors.primary,
-  },
-  finishStatLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  finishPrPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.goldGlow,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-  },
-  finishPrText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: Colors.gold,
-  },
-  savePlanLink: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-  },
-  savePlanLinkText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-    textDecorationLine: 'underline',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.85)',
+    backgroundColor: 'rgba(0, 0, 0, 0.80)',
     justifyContent: 'flex-end',
   },
   modalContainer: {
     height: '78%',
-    backgroundColor: Colors.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
     padding: 20,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
     gap: 12,
+  },
+  emptySearchBox: {
+    alignItems: 'center',
+    paddingVertical: 28,
+    gap: 10,
+  },
+  emptySearchText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+  },
+  clearSearchBtn: {
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: Colors.primarySoft,
+    borderWidth: 1,
+    borderColor: Colors.primaryBorder,
+  },
+  clearSearchBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.primary,
   },
   modalHeader: {
     flexDirection: 'row',

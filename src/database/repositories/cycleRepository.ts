@@ -2,13 +2,17 @@ import { DeloadWindow, RestRules, Routine } from '../../types';
 import { SettingsRepository } from './settingsRepository';
 import { RoutineRepository } from './routineRepository';
 import { DEFAULT_REST_RULES } from '../../utils/restRules';
-import { getTodayDateString, isDateInRange } from '../../utils/dateUtils';
+import { addDays, getTodayDateString, isDateInRange } from '../../utils/dateUtils';
+import { getWeekdayKey, hasWeeklySchedule } from '../../utils/scheduleProjection';
+import { WeeklySchedule } from '../../plan/planTypes';
 
 export const SETTINGS_KEYS = {
   ACTIVE_PLAN_ID: 'activePlanId',
   CYCLE: 'cycle',
   CYCLE_POINTER: 'cycle.pointer',
   CYCLE_REST_SHOWN_ON: 'cycle.restShownOn',
+  WEEKLY_SCHEDULE: 'weeklySchedule',
+  CYCLE_MANUAL_OVERRIDE_DATE: 'cycle.manualOverrideDate',
   REST_RULES: 'restRules',
   DELOADS: 'deloads',
   NOTIF_ENABLED: 'notifications.enabled',
@@ -42,6 +46,10 @@ export const CycleRepository = {
     return SettingsRepository.getJSON<string[]>(SETTINGS_KEYS.CYCLE, []);
   },
 
+  getWeeklySchedule: async (): Promise<WeeklySchedule | null> => {
+    return SettingsRepository.getJSON<WeeklySchedule | null>(SETTINGS_KEYS.WEEKLY_SCHEDULE, null);
+  },
+
   getPointer: async (): Promise<number> => {
     const raw = await SettingsRepository.get(SETTINGS_KEYS.CYCLE_POINTER);
     const n = raw ? parseInt(raw, 10) : 0;
@@ -53,6 +61,10 @@ export const CycleRepository = {
     const safeIdx = cycle.length > 0 ? ((index % cycle.length) + cycle.length) % cycle.length : 0;
     await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(safeIdx));
     await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+    const weeklySchedule = await CycleRepository.getWeeklySchedule();
+    if (hasWeeklySchedule(weeklySchedule)) {
+      await SettingsRepository.set(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE, getTodayDateString());
+    }
     notifySync();
   },
 
@@ -72,12 +84,42 @@ export const CycleRepository = {
 
   getNextUp: async (): Promise<NextUpResult> => {
     const cycle = await CycleRepository.getCycle();
-    if (cycle.length === 0) return null;
+    const weeklySchedule = await CycleRepository.getWeeklySchedule();
+    if (cycle.length === 0 && !hasWeeklySchedule(weeklySchedule)) return null;
 
-    let pointer = (await CycleRepository.getPointer()) % cycle.length;
+    let pointer = cycle.length > 0 ? (await CycleRepository.getPointer()) % cycle.length : 0;
     const todayStr = getTodayDateString();
     const routines = await RoutineRepository.getAll(false);
     const routineMap = new Map(routines.map((r) => [r.id, r]));
+
+    // Weekday-pinned mode takes precedence unless user manually picked a slot today
+    const overrideDate = await SettingsRepository.get(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE);
+    if (hasWeeklySchedule(weeklySchedule) && overrideDate !== todayStr) {
+      const todaySlot = weeklySchedule[getWeekdayKey(todayStr)];
+      if (!todaySlot || todaySlot === 'rest') {
+        let nextWorkoutAfterRest: Routine | null = null;
+        for (let d = 1; d <= 7; d++) {
+          const nextSlot = weeklySchedule[getWeekdayKey(addDays(todayStr, d))];
+          if (nextSlot && nextSlot !== 'rest' && routineMap.has(nextSlot)) {
+            nextWorkoutAfterRest = routineMap.get(nextSlot) || null;
+            break;
+          }
+        }
+        const restIdx = Math.max(0, cycle.indexOf('rest'));
+        return { kind: 'rest', pointer: restIdx, nextWorkoutAfterRest };
+      }
+
+      const routine = routineMap.get(todaySlot);
+      if (routine) {
+        const idx = Math.max(0, cycle.indexOf(todaySlot));
+        if (idx !== pointer) {
+          await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(idx));
+        }
+        return { kind: 'workout', routine, pointer: idx };
+      }
+    }
+
+    if (cycle.length === 0) return null;
 
     // Auto-advance past a rest slot once the calendar day it was shown on has ended
     if (cycle[pointer] === 'rest') {
@@ -137,6 +179,7 @@ export const CycleRepository = {
     const nextPtr = (current.pointer + 1) % cycle.length;
     await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(nextPtr));
     await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE);
 
     // If the newly reached slot is rest, mark today as restShownOn so tomorrow advances past it
     if (cycle[nextPtr] === 'rest') {
@@ -145,6 +188,32 @@ export const CycleRepository = {
 
     notifySync();
     return true;
+  },
+
+  rewindAfterDeletingLog: async (routineId?: string): Promise<void> => {
+    if (!routineId) {
+      notifySync();
+      return;
+    }
+
+    const weeklySchedule = await CycleRepository.getWeeklySchedule();
+    const cycle = await CycleRepository.getCycle();
+
+    if (!hasWeeklySchedule(weeklySchedule) && cycle.length > 0) {
+      const ptr = (await CycleRepository.getPointer()) % cycle.length;
+      const prevIdx = (ptr - 1 + cycle.length) % cycle.length;
+      const prev2Idx = (ptr - 2 + cycle.length) % cycle.length;
+
+      if (cycle[prevIdx] === routineId) {
+        await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(prevIdx));
+        await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+      } else if (cycle[prevIdx] === 'rest' && cycle[prev2Idx] === routineId) {
+        await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(prev2Idx));
+        await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+      }
+    }
+
+    notifySync();
   },
 
   skipRest: async (): Promise<void> => {
@@ -157,6 +226,10 @@ export const CycleRepository = {
     const nextPtr = (current.pointer + 1) % cycle.length;
     await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(nextPtr));
     await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+    const weeklySchedule = await CycleRepository.getWeeklySchedule();
+    if (hasWeeklySchedule(weeklySchedule)) {
+      await SettingsRepository.set(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE, getTodayDateString());
+    }
     notifySync();
   },
 

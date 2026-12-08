@@ -1,5 +1,9 @@
 import { EquipmentType, MovementPattern, MuscleGroup, RestRules, SetType } from '../types';
 
+export type WeekdayKey = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+
+export type WeeklySchedule = Partial<Record<WeekdayKey, string | null>>;
+
 export interface PlanSetSpec {
   type?: SetType;
   reps: number | [number, number];
@@ -51,6 +55,7 @@ export interface PlanFileV1 {
     notes?: string;
   };
   cycle: string[];
+  weeklySchedule?: WeeklySchedule;
   restRules?: RestRules;
   deloads?: PlanDeloadSpec[];
   exercises: PlanExerciseDefinition[];

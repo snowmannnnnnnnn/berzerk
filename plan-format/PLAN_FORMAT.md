@@ -15,6 +15,7 @@ Paste this guide—along with your workout plan (PDF, text, spreadsheet, or scre
 > 4. Put progression rules, pauses, tempo, AMRAPs, max-rep tests, density targets, and superset/pairing cues in `notes`.
 > 5. Omit `weightKg` unless the user specifically asks to seed starting weights.
 > 6. Set `restSeconds` using the plan's own rest times, or if absent, from `restRules.byReps` based on the lowest target rep count among working sets.
+> 7. If the program runs on fixed weekdays (e.g. Pull on Mondays, Legs on Tuesdays), include `weeklySchedule` mapping `"mon"`–`"sun"` to `days[].id` (or `null` for rest days).
 
 ---
 
@@ -30,8 +31,20 @@ Paste this guide—along with your workout plan (PDF, text, spreadsheet, or scre
   - `"endDate"` (optional): `"YYYY-MM-DD"` when the plan ends (omit to run indefinitely)
   - `"durationWeeks"` (optional): positive integer weeks if preferred over `endDate`
   - `"notes"` (optional): general program notes
-- `"cycle"` (required, non-empty array): ordered list of `days[].id` and `"rest"` entries. Repeats continuously regardless of weekday.
+- `"cycle"` (required, non-empty array): ordered list of `days[].id` and `"rest"` entries. Repeats continuously regardless of weekday when `weeklySchedule` is omitted.
   - Example (6 on, 1 off): `["pull-a", "legs-a", "push-a", "pull-b", "legs-b", "push-b", "rest"]`
+- `"weeklySchedule"` (optional object): pins workouts to specific days of the week (`"mon"`, `"tue"`, `"wed"`, `"thu"`, `"fri"`, `"sat"`, `"sun"`). Use a `days[].id` string for training days or `null` for rest days. When present, importing on any weekday immediately starts on that weekday's workout and populates the calendar by day of week:
+  ```json
+  {
+    "mon": "pull-a",
+    "tue": "legs-a",
+    "wed": "push-a",
+    "thu": "pull-b",
+    "fri": "legs-b",
+    "sat": "push-b",
+    "sun": null
+  }
+  ```
 - `"restRules"` (optional): fallback chart when an exercise omits `restSeconds`:
   ```json
   {
@@ -87,3 +100,4 @@ Paste this guide—along with your workout plan (PDF, text, spreadsheet, or scre
 6. No duplicate IDs inside `exercises` or `days`.
 7. Every `[min, max]` rep range satisfies `1 <= min <= max`.
 8. If `deloads` are present, each `from` and `to` is `YYYY-MM-DD` with `from <= to`.
+9. If `weeklySchedule` is present, only use keys `mon`–`sun` mapped to a valid `days[].id` or `null`.

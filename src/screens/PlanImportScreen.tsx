@@ -3,13 +3,15 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform } from '
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
-import { ArrowLeft, Upload, CheckCircle2, AlertCircle, FileCode2 } from 'lucide-react-native';
+import { ArrowLeft, Upload, CheckCircle2, AlertCircle, FileCode2, Download, BookOpen } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
+import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { validatePlan } from '../plan/validatePlan';
 import { applyImport, ImportPreviewSummary, previewImport } from '../plan/importPlan';
 import { PlanFileV1, PlanValidationError } from '../plan/planTypes';
+import { exportLlmGuideMarkdown, exportStarterTemplateJson } from '../plan/planTemplate';
 
 export const PlanImportScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -19,6 +21,14 @@ export const PlanImportScreen: React.FC = () => {
   const [validatedPlan, setValidatedPlan] = useState<PlanFileV1 | null>(null);
   const [preview, setPreview] = useState<ImportPreviewSummary | null>(null);
   const [importing, setImporting] = useState(false);
+  const [templateStatus, setTemplateStatus] = useState<string | null>(null);
+
+  const currentStep = importing ? 3 : preview && validatedPlan ? 2 : 1;
+  const stepLabels = [
+    'Step 1 of 3 · Select JSON',
+    'Step 2 of 3 · Review Changes',
+    'Step 3 of 3 · Importing Plan',
+  ];
 
   const processRawJson = async (rawObj: unknown, name: string) => {
     setFileName(name);
@@ -81,14 +91,30 @@ export const PlanImportScreen: React.FC = () => {
     setImporting(true);
     try {
       await applyImport(validatedPlan);
-      navigation.navigate('MainTabs', { screen: 'Home' });
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'MainTabs', params: { screen: 'Home' } }],
+      });
     } finally {
       setImporting(false);
     }
   };
 
+  const handleSaveTemplate = async () => {
+    setTemplateStatus(null);
+    const res = await exportStarterTemplateJson();
+    setTemplateStatus(res.message);
+  };
+
+  const handleSaveLlmGuide = async () => {
+    setTemplateStatus(null);
+    const res = await exportLlmGuideMarkdown();
+    setTemplateStatus(res.message);
+  };
+
   return (
     <View style={styles.container}>
+      <AmbientBackdrop />
       <View style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}>
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
           <ArrowLeft size={20} color={Colors.text} />
@@ -96,7 +122,28 @@ export const PlanImportScreen: React.FC = () => {
         <Text style={styles.title}>IMPORT PLAN</Text>
       </View>
 
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        style={styles.scroll}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.scrollContent}
+      >
+        {/* Multi-Step Progress Indicator */}
+        <View style={styles.stepCard}>
+          <View style={styles.stepHeaderRow}>
+            <Text style={styles.stepText}>{stepLabels[currentStep - 1]}</Text>
+            <Text style={styles.stepFraction}>{currentStep}/3</Text>
+          </View>
+          <View style={styles.stepTrack}>
+            <View
+              style={[
+                styles.stepFill,
+                { width: `${Math.round((currentStep / 3) * 100)}%` },
+              ]}
+            />
+          </View>
+        </View>
+
         <Card style={styles.actionCard}>
           <FileCode2 size={28} color={Colors.primary} />
           <Text style={styles.cardTitle}>Load a .plan.json file</Text>
@@ -112,6 +159,11 @@ export const PlanImportScreen: React.FC = () => {
             onPress={handlePickFile}
             style={{ width: '100%' }}
           />
+          {!preview && errors.length === 0 ? (
+            <Text style={styles.helperCaption}>
+              Select a valid .plan.json file to preview changes and confirm import.
+            </Text>
+          ) : null}
         </Card>
 
         {fileName ? (
@@ -180,6 +232,11 @@ export const PlanImportScreen: React.FC = () => {
             {preview.deloadCount > 0 ? (
               <Text style={styles.summaryLine}>Deload windows: {preview.deloadCount}</Text>
             ) : null}
+            {preview.hasWeeklySchedule ? (
+              <Text style={styles.summaryLine}>
+                Schedule: Weekday-pinned (Mon–Sun)
+              </Text>
+            ) : null}
 
             <Button
               title={preview.isUpdate ? 'Confirm & Update Plan' : 'Confirm & Import Plan'}
@@ -191,6 +248,32 @@ export const PlanImportScreen: React.FC = () => {
             />
           </Card>
         ) : null}
+
+        <Card style={styles.templateCard}>
+          <Text style={styles.templateTitle}>Building your own .plan.json?</Text>
+          <Text style={styles.templateSub}>
+            Save the starter JSON template or share the AI format guide into ChatGPT / Claude so any split converts cleanly with weekday pinning.
+          </Text>
+          <View style={styles.templateBtnRow}>
+            <Button
+              title="Save Template (.json)"
+              variant="secondary"
+              size="sm"
+              icon={<Download size={14} color={Colors.text} />}
+              onPress={handleSaveTemplate}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title="AI Guide (.md)"
+              variant="secondary"
+              size="sm"
+              icon={<BookOpen size={14} color={Colors.text} />}
+              onPress={handleSaveLlmGuide}
+              style={{ flex: 1 }}
+            />
+          </View>
+          {templateStatus ? <Text style={styles.templateStatus}>{templateStatus}</Text> : null}
+        </Card>
       </ScrollView>
     </View>
   );
@@ -248,7 +331,48 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.textSecondary,
     textAlign: 'center',
-    lineHeight: 19,
+    lineHeight: 21,
+    maxWidth: 520,
+  },
+  stepCard: {
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+  },
+  stepHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  stepText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  stepFraction: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: Colors.primary,
+  },
+  stepTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: Colors.cardElevated,
+    overflow: 'hidden',
+  },
+  stepFill: {
+    height: '100%',
+    borderRadius: 3,
+    backgroundColor: Colors.primary,
+  },
+  helperCaption: {
+    fontSize: 12,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 17,
   },
   fileLabel: {
     fontSize: 12,
@@ -328,5 +452,29 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: Colors.textSecondary,
     lineHeight: 18,
+  },
+  templateCard: {
+    padding: 16,
+    gap: 10,
+  },
+  templateTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  templateSub: {
+    fontSize: 12,
+    color: Colors.textSecondary,
+    lineHeight: 18,
+  },
+  templateBtnRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 2,
+  },
+  templateStatus: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.primary,
   },
 });

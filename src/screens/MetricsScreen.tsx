@@ -1,13 +1,15 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TextInput, Platform, Keyboard, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { Scale, Plus, Trophy, ChevronRight, BarChart3 } from 'lucide-react-native';
+import { Scale, Plus, Trophy, ChevronRight, BarChart3, Trash2 } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { ChartLine } from '../components/ChartLine';
+import { KeyboardDoneBar, useKeyboardHeight } from '../components/KeyboardDoneBar';
+import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { BodyMetricRepository } from '../database/repositories/bodyMetricRepository';
 import { PRRepository } from '../database/repositories/prRepository';
 import { WorkoutLogRepository, VolumeStats } from '../database/repositories/workoutLogRepository';
@@ -18,6 +20,7 @@ import { BodyMetric, PersonalRecord } from '../types';
 export const MetricsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const [prs, setPrs] = useState<PersonalRecord[]>([]);
   const [metrics, setMetrics] = useState<BodyMetric[]>([]);
   const [volumeStats, setVolumeStats] = useState<VolumeStats | null>(null);
@@ -65,10 +68,11 @@ export const MetricsScreen: React.FC = () => {
     setFeedback(null);
     const numWeight = parseFloat(weightInput);
     if (!numWeight || numWeight <= 0) {
-      setFeedback({ text: 'Please enter a valid body weight.', isError: true });
+      setFeedback({ text: 'Enter a valid body weight in kg (e.g. 78.5) to log today\'s entry.', isError: true });
       return;
     }
 
+    Keyboard.dismiss();
     await BodyMetricRepository.save({
       dateString: selectedDate,
       weightKg: numWeight,
@@ -82,16 +86,28 @@ export const MetricsScreen: React.FC = () => {
     loadData();
   };
 
+  const handleDeleteMetric = async (id: string, dateLabel: string) => {
+    await BodyMetricRepository.delete(id);
+    setFeedback({ text: `Deleted entry for ${dateLabel}.` });
+    loadData();
+  };
+
   const currentWeight = metrics[0]?.weightKg || 0;
   const currentRolling = rollingData[rollingData.length - 1]?.secondaryValue || currentWeight;
 
   return (
     <View style={styles.container}>
-      <Header title="PROGRESS" subtitle="Personal records & bodyweight trends" />
+      <AmbientBackdrop />
+      <Header title="Progress" subtitle="Personal records & bodyweight trends" />
 
       <ScrollView
         style={styles.contentScroll}
-        contentContainerStyle={[styles.content, { paddingBottom: 100 + insets.bottom }]}
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: 100 + insets.bottom + (keyboardHeight > 0 ? keyboardHeight + 40 : 0) },
+        ]}
       >
         {/* Training Volume Section */}
         <View style={styles.sectionHeaderRow}>
@@ -253,11 +269,13 @@ export const MetricsScreen: React.FC = () => {
             <Text style={styles.dateLabel}>{formatDate(selectedDate)}</Text>
           </View>
 
+          <Text style={styles.inputFieldLabel}>BODY WEIGHT (KG)</Text>
+
           <View style={styles.inputRow}>
             <View style={styles.weightInputWrapper}>
               <TextInput
                 style={styles.weightInput}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 placeholder="0.0"
                 placeholderTextColor={Colors.textMuted}
                 value={weightInput}
@@ -287,7 +305,7 @@ export const MetricsScreen: React.FC = () => {
               <Text style={styles.measureLabel}>WAIST</Text>
               <TextInput
                 style={styles.measureInput}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 placeholder="cm"
                 placeholderTextColor={Colors.textMuted}
                 value={waistInput}
@@ -298,7 +316,7 @@ export const MetricsScreen: React.FC = () => {
               <Text style={styles.measureLabel}>CHEST</Text>
               <TextInput
                 style={styles.measureInput}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 placeholder="cm"
                 placeholderTextColor={Colors.textMuted}
                 value={chestInput}
@@ -309,7 +327,7 @@ export const MetricsScreen: React.FC = () => {
               <Text style={styles.measureLabel}>ARMS</Text>
               <TextInput
                 style={styles.measureInput}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 placeholder="cm"
                 placeholderTextColor={Colors.textMuted}
                 value={armsInput}
@@ -320,7 +338,7 @@ export const MetricsScreen: React.FC = () => {
               <Text style={styles.measureLabel}>THIGHS</Text>
               <TextInput
                 style={styles.measureInput}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 placeholder="cm"
                 placeholderTextColor={Colors.textMuted}
                 value={thighsInput}
@@ -377,12 +395,24 @@ export const MetricsScreen: React.FC = () => {
                     </Text>
                   ) : null}
                 </View>
-                <Text style={styles.tableWeightText}>{m.weightKg} kg</Text>
+                <View style={styles.tableRightRow}>
+                  <Text style={styles.tableWeightText}>{m.weightKg} kg</Text>
+                  <TouchableOpacity
+                    style={styles.metricDeleteBtn}
+                    onPress={() => handleDeleteMetric(m.id, formatDate(m.dateString))}
+                    activeOpacity={0.75}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete metric ${m.dateString}`}
+                  >
+                    <Trash2 size={14} color={Colors.danger} />
+                  </TouchableOpacity>
+                </View>
               </View>
             ))
           )}
         </Card>
       </ScrollView>
+      <KeyboardDoneBar label="Body metrics" />
     </View>
   );
 };
@@ -473,6 +503,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: Colors.primary,
+  },
+  inputFieldLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Colors.textSecondary,
+    letterSpacing: 0.6,
   },
   inputRow: {
     flexDirection: 'row',
@@ -702,5 +738,18 @@ const styles = StyleSheet.create({
   volumeFill: {
     height: '100%',
     borderRadius: 4,
+  },
+  tableRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  metricDeleteBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 69, 58, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -11,6 +11,8 @@ import { SETTINGS_KEYS } from '../database/repositories/cycleRepository';
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
 import { DEFAULT_REST_RULES, getMinWorkingReps, resolveRestSeconds } from '../utils/restRules';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
+import { getTodayDateString } from '../utils/dateUtils';
+import { getWeekdayKey, hasWeeklySchedule } from '../utils/scheduleProjection';
 
 export interface ImportPreviewSummary {
   planId: string;
@@ -24,6 +26,7 @@ export interface ImportPreviewSummary {
   cycleLength: number;
   restDaysInCycle: number;
   deloadCount: number;
+  hasWeeklySchedule: boolean;
 }
 
 export async function previewImport(planFile: PlanFileV1): Promise<ImportPreviewSummary> {
@@ -74,6 +77,7 @@ export async function previewImport(planFile: PlanFileV1): Promise<ImportPreview
     cycleLength: planFile.cycle.length,
     restDaysInCycle,
     deloadCount: planFile.deloads?.length || 0,
+    hasWeeklySchedule: hasWeeklySchedule(planFile.weeklySchedule),
   };
 }
 
@@ -333,19 +337,30 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
     }
   }
 
-  // 4. Activate plan & save cycle / rules / deloads settings
+  // 4. Activate plan & save cycle / weeklySchedule / rules / deloads settings
   await PlanRepository.upsertAndActivate(newPlanMeta);
   await SettingsRepository.set(SETTINGS_KEYS.ACTIVE_PLAN_ID, planFile.plan.id);
   await SettingsRepository.setJSON(SETTINGS_KEYS.CYCLE, planFile.cycle);
   await SettingsRepository.setJSON(SETTINGS_KEYS.REST_RULES, restRules);
   await SettingsRepository.setJSON(SETTINGS_KEYS.DELOADS, deloads);
 
-  const nextPointer =
+  let nextPointer =
     prevActivePlanId === planFile.plan.id && prevPointer >= 0 && prevPointer < planFile.cycle.length
       ? prevPointer
       : 0;
+
+  if (hasWeeklySchedule(planFile.weeklySchedule)) {
+    await SettingsRepository.setJSON(SETTINGS_KEYS.WEEKLY_SCHEDULE, planFile.weeklySchedule);
+    const todaySlot = planFile.weeklySchedule[getWeekdayKey(getTodayDateString())];
+    const alignedIdx = todaySlot ? planFile.cycle.indexOf(todaySlot) : planFile.cycle.indexOf('rest');
+    nextPointer = alignedIdx >= 0 ? alignedIdx : 0;
+  } else {
+    await SettingsRepository.remove(SETTINGS_KEYS.WEEKLY_SCHEDULE);
+  }
+
   await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(nextPointer));
   await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+  await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE);
 
   try {
     const notifMod = require('../utils/notifications') as typeof import('../utils/notifications');

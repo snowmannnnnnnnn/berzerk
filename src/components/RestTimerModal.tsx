@@ -2,6 +2,8 @@ import React from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
 import { Timer, X, Plus, Minus, Play, Square } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
+import { getNestedRadius } from '../theme/radius';
+import { GlassSurface } from './GlassSurface';
 import { formatCountdown, formatRestShort } from '../utils/restRules';
 
 interface RestTimerModalProps {
@@ -34,7 +36,7 @@ export const RestTimerModal: React.FC<RestTimerModalProps> = ({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={styles.container}>
+        <GlassSurface borderRadius={22} blurIntensity={65} style={styles.container}>
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
               <Timer size={20} color={Colors.primary} />
@@ -104,7 +106,7 @@ export const RestTimerModal: React.FC<RestTimerModalProps> = ({
               </TouchableOpacity>
             ))}
           </View>
-        </View>
+        </GlassSurface>
       </View>
     </Modal>
   );
@@ -121,11 +123,7 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: Colors.card,
-    borderRadius: 22,
     padding: 24,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
   },
   header: {
     flexDirection: 'row',
@@ -198,7 +196,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 14,
     backgroundColor: Colors.cardElevated,
-    borderRadius: 10,
+    borderRadius: getNestedRadius(22, 1, 24, 11),
     borderWidth: 1,
     borderColor: Colors.cardBorder,
   },
@@ -216,7 +214,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: getNestedRadius(22, 1, 24, 11),
     alignItems: 'center',
   },
   startBtn: {

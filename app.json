@@ -5,6 +5,8 @@
     "scheme": "berzerk",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#0E0F12",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
@@ -13,10 +15,13 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.berzerk.app",
+      "bundleIdentifier": "com.snowmannnnnnnn.berzerk",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      },
       "entitlements": {
         "com.apple.security.application-groups": [
-          "group.com.berzerk.app"
+          "group.com.snowmannnnnnnn.berzerk"
         ]
       }
     },
@@ -29,8 +34,8 @@
       [
         "expo-widgets",
         {
-          "bundleIdentifier": "com.berzerk.app.widgets",
-          "groupIdentifier": "group.com.berzerk.app",
+          "bundleIdentifier": "com.snowmannnnnnnn.berzerk.widgets",
+          "groupIdentifier": "group.com.snowmannnnnnnn.berzerk",
           "widgets": [
             {
               "name": "BerzerkNextUpWidget",
@@ -50,6 +55,29 @@
           ]
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ExpoWidgetsTarget",
+                  "bundleIdentifier": "com.snowmannnnnnnn.berzerk.widgets",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.snowmannnnnnnn.berzerk"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "ce0f37dd-4b30-4aa8-a093-93523e100f34"
+      }
+    },
+    "owner": "snowmannnn"
   }
 }

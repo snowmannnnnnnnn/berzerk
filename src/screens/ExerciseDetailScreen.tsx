@@ -182,9 +182,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   instructionsText: {
-    fontSize: 13,
+    fontSize: 14,
     color: Colors.textSecondary,
-    lineHeight: 18,
+    lineHeight: 22,
+    maxWidth: 520,
     marginTop: 4,
   },
   prCard: {

@@ -27,13 +27,18 @@ import {
   Dumbbell,
   Award,
   RotateCcw,
+  Trash2,
 } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
+import { getNestedRadius } from '../theme/radius';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
+import { GlassSurface, GlassGroup } from '../components/GlassSurface';
+import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { DailyReminderModal } from '../components/DailyReminderModal';
 import { CycleRepository, NextUpResult } from '../database/repositories/cycleRepository';
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
+import { PRRepository } from '../database/repositories/prRepository';
 import { PlanRepository } from '../database/repositories/planRepository';
 import { getNotificationSettings } from '../utils/notifications';
 import {
@@ -47,6 +52,12 @@ import {
 import { estimateRoutineMinutes } from '../utils/restRules';
 import { formatVolume } from '../utils/prCalculator';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
+import {
+  getRoutineWeekdaysMap,
+  hasWeeklySchedule,
+  projectScheduleForDate,
+} from '../utils/scheduleProjection';
+import { WeeklySchedule } from '../plan/planTypes';
 import { DeloadWindow, PlanMeta, Routine, WorkoutLog } from '../types';
 
 export const HomeScreen: React.FC = () => {
@@ -60,8 +71,11 @@ export const HomeScreen: React.FC = () => {
   const [activePlan, setActivePlan] = useState<PlanMeta | null>(null);
   const [nextUp, setNextUp] = useState<NextUpResult>(null);
   const [cycle, setCycle] = useState<string[]>([]);
+  const [cyclePointer, setCyclePointer] = useState(0);
+  const [weeklySchedule, setWeeklySchedule] = useState<WeeklySchedule | null>(null);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [weekLogsByDate, setWeekLogsByDate] = useState<Map<string, WorkoutLog[]>>(new Map());
+  const [todayDoneLogs, setTodayDoneLogs] = useState<WorkoutLog[]>([]);
   const [activeDeload, setActiveDeload] = useState<DeloadWindow | null>(null);
   const [selectedChip, setSelectedChip] = useState<string>('All');
   const [refreshing, setRefreshing] = useState(false);
@@ -71,19 +85,23 @@ export const HomeScreen: React.FC = () => {
   const [reminderEnabled, setReminderEnabled] = useState(false);
   const [pointerModalVisible, setPointerModalVisible] = useState(false);
   const [previewRoutine, setPreviewRoutine] = useState<Routine | null>(null);
+  const [deleteLogTarget, setDeleteLogTarget] = useState<WorkoutLog | null>(null);
 
   const weekDays = getWeekDates(addDays(todayStr, weekOffset * 7));
 
   const loadData = async (offset = weekOffset) => {
     const targetWeek = getWeekDates(addDays(todayStr, offset * 7));
-    const [plan, next, cyc, ordered, deload, notifSettings, logs] = await Promise.all([
+    const [plan, next, cyc, ptr, ws, ordered, deload, notifSettings, logs, doneToday] = await Promise.all([
       PlanRepository.getActivePlan(),
       CycleRepository.getNextUp(),
       CycleRepository.getCycle(),
+      CycleRepository.getPointer(),
+      CycleRepository.getWeeklySchedule(),
       CycleRepository.getOrderedCycleRoutines(),
       CycleRepository.getActiveDeload(todayStr),
       getNotificationSettings(),
       WorkoutLogRepository.getLogsBetween(targetWeek[0].dateString, targetWeek[6].dateString),
+      WorkoutLogRepository.getLogsForDate(todayStr),
     ]);
 
     const map = new Map<string, WorkoutLog[]>();
@@ -97,10 +115,13 @@ export const HomeScreen: React.FC = () => {
     setActivePlan(plan);
     setNextUp(next);
     setCycle(cyc);
+    setCyclePointer(ptr);
+    setWeeklySchedule(ws);
     setRoutines(ordered);
     setActiveDeload(deload);
     setReminderEnabled(notifSettings.enabled);
     setWeekLogsByDate(map);
+    setTodayDoneLogs(doneToday);
   };
 
   useFocusEffect(
@@ -138,6 +159,16 @@ export const HomeScreen: React.FC = () => {
     await loadData(weekOffset);
   };
 
+  const handleConfirmDeleteLog = async () => {
+    if (!deleteLogTarget) return;
+    const target = deleteLogTarget;
+    setDeleteLogTarget(null);
+    await WorkoutLogRepository.delete(target.id);
+    await PRRepository.rebuildAllFromLogs();
+    await CycleRepository.rewindAfterDeletingLog(target.routineId);
+    await loadData(weekOffset);
+  };
+
   // Build unique group chips in cycle order
   const groupChips: string[] = ['All'];
   const seenGroups = new Set<string>();
@@ -156,12 +187,40 @@ export const HomeScreen: React.FC = () => {
       ? routines
       : routines.filter((r) => getGroupName(r.name).toLowerCase() === activeChip.toLowerCase());
 
-  const todayLogs = weekLogsByDate.get(todayStr) || [];
+  const todayLogs = todayDoneLogs;
+  const hasCompletedToday = todayLogs.length > 0;
   const selectedDayLogs = weekLogsByDate.get(selectedDate) || [];
   const isViewingToday = selectedDate === todayStr;
   const isViewingPast = selectedDate < todayStr;
   const nextUpRoutineId = nextUp?.kind === 'workout' ? nextUp.routine.id : null;
   const routineNameMap = new Map(routines.map((r) => [r.id, r.name]));
+  const routineById = new Map(routines.map((r) => [r.id, r]));
+  const routineWeekdaysMap = getRoutineWeekdaysMap(weeklySchedule);
+
+  const projectedTomorrow = projectScheduleForDate({
+    targetDate: addDays(todayStr, 1),
+    todayStr,
+    hasCompletedToday,
+    cycle,
+    pointer: cyclePointer,
+    routineMap: routineById,
+    endDate: activePlan?.endDate,
+    weeklySchedule,
+  });
+
+  const projectedSelected =
+    selectedDate > todayStr
+      ? projectScheduleForDate({
+          targetDate: selectedDate,
+          todayStr,
+          hasCompletedToday,
+          cycle,
+          pointer: cyclePointer,
+          routineMap: routineById,
+          endDate: activePlan?.endDate,
+          weeklySchedule,
+        })
+      : null;
 
   let selectedWeekVolume = 0;
   for (const dayLogs of weekLogsByDate.values()) {
@@ -174,13 +233,30 @@ export const HomeScreen: React.FC = () => {
     const dayLogs = weekLogsByDate.get(item.dateString) || [];
     const hasLogs = dayLogs.length > 0;
     const isSelected = item.dateString === selectedDate;
+    const projected = !hasLogs
+      ? projectScheduleForDate({
+          targetDate: item.dateString,
+          todayStr,
+          hasCompletedToday,
+          cycle,
+          pointer: cyclePointer,
+          routineMap: routineById,
+          endDate: activePlan?.endDate,
+          weeklySchedule,
+        })
+      : null;
+
+    const projectedRingColor =
+      projected?.kind === 'workout'
+        ? getGroupStyle(getGroupName(projected.routine.name)).color
+        : Colors.sky;
 
     return (
       <TouchableOpacity
         key={item.dateString}
         style={[
           styles.weekCell,
-          item.isToday && styles.weekCellToday,
+          item.isToday && !isSelected && styles.weekCellToday,
           isSelected && styles.weekCellSelected,
         ]}
         onPress={() => setSelectedDate(item.dateString)}
@@ -225,11 +301,14 @@ export const HomeScreen: React.FC = () => {
                 </View>
               );
             })
-          ) : item.isToday ? (
+          ) : projected ? (
             <View
               style={[
-                styles.weekNextMarker,
-                isSelected && { backgroundColor: Colors.buttonText },
+                styles.weekProjectedRing,
+                {
+                  borderColor: isSelected ? Colors.buttonText : projectedRingColor,
+                  borderWidth: projected.kind === 'rest' ? 1.5 : 2,
+                },
               ]}
             />
           ) : (
@@ -242,6 +321,7 @@ export const HomeScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
+      <AmbientBackdrop />
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[
@@ -269,23 +349,35 @@ export const HomeScreen: React.FC = () => {
             </Text>
           </View>
 
-          <View style={styles.headerIcons}>
-            <TouchableOpacity
-              style={styles.iconBtn}
-              onPress={() => setReminderVisible(true)}
-              activeOpacity={0.75}
-            >
-              <Bell size={19} color={reminderEnabled ? Colors.primary : Colors.textSecondary} />
-              {reminderEnabled ? <View style={styles.bellActiveDot} /> : null}
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.iconBtn}
-              onPress={() => navigation.navigate('Calendar')}
-              activeOpacity={0.75}
-            >
-              <CalendarIcon size={19} color={Colors.textSecondary} />
-            </TouchableOpacity>
-          </View>
+          <GlassSurface
+            borderRadius={16}
+            blurIntensity={50}
+            style={styles.headerIconsCluster}
+          >
+            <GlassGroup spacing={4} style={styles.headerIcons}>
+              <TouchableOpacity
+                style={[
+                  styles.iconBtn,
+                  { borderRadius: getNestedRadius(16, 1, 4, 11) },
+                ]}
+                onPress={() => setReminderVisible(true)}
+                activeOpacity={0.75}
+              >
+                <Bell size={18} color={reminderEnabled ? Colors.primary : Colors.textSecondary} />
+                {reminderEnabled ? <View style={styles.bellActiveDot} /> : null}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.iconBtn,
+                  { borderRadius: getNestedRadius(16, 1, 4, 11) },
+                ]}
+                onPress={() => navigation.navigate('Calendar')}
+                activeOpacity={0.75}
+              >
+                <CalendarIcon size={18} color={Colors.textSecondary} />
+              </TouchableOpacity>
+            </GlassGroup>
+          </GlassSurface>
         </View>
 
         {/* Week Navigation Bar + Date Strip */}
@@ -313,21 +405,23 @@ export const HomeScreen: React.FC = () => {
 
         <View style={styles.weekStrip}>{weekDays.map(renderWeekDay)}</View>
 
-        <View style={styles.weekVolumeBar}>
+        <GlassSurface borderRadius={14} blurIntensity={45} style={styles.weekVolumeBar}>
           <Text style={styles.weekVolumeLabel}>
             {weekOffset === 0 ? 'This week total volume' : 'Selected week total volume'}
           </Text>
           <Text style={styles.weekVolumeValue}>{formatVolume(selectedWeekVolume)}</Text>
-        </View>
+        </GlassSurface>
 
         {/* Selected Day Section */}
         <View style={styles.sectionHeaderRow}>
           <Text style={styles.sectionTitle}>
             {isViewingToday
-              ? 'Next up'
+              ? hasCompletedToday
+                ? 'Done today'
+                : 'Next up'
               : isViewingPast
               ? `History · ${formatFriendlyDate(selectedDate)}`
-              : formatFriendlyDate(selectedDate)}
+              : `Scheduled · ${formatFriendlyDate(selectedDate)}`}
           </Text>
           {isViewingToday && cycle.length > 0 ? (
             <TouchableOpacity onPress={() => setPointerModalVisible(true)}>
@@ -337,7 +431,74 @@ export const HomeScreen: React.FC = () => {
         </View>
 
         {isViewingToday ? (
-          !nextUp ? (
+          hasCompletedToday ? (
+            <View style={{ gap: 12 }}>
+              {todayLogs.map((log) => {
+                const grp = getGroupStyle(getGroupName(log.name));
+                return (
+                  <View key={log.id} style={styles.completedTodayCard}>
+                    <View style={styles.heroTopRow}>
+                      <View style={styles.doneTodayPill}>
+                        <Check size={12} color={Colors.success} strokeWidth={3} />
+                        <Text style={styles.doneTodayText}>DONE TODAY ✓</Text>
+                      </View>
+                      <Text style={styles.completedTodayMeta}>
+                        {log.durationMinutes} min · {formatVolume(log.totalVolume)}
+                      </Text>
+                    </View>
+
+                    <View style={styles.pastLogHeader}>
+                      <View style={[styles.pastDot, { backgroundColor: grp.color }]} />
+                      <Text style={styles.completedTodayTitle}>{log.name}</Text>
+                    </View>
+
+                    <Text style={styles.completedTodayNext}>
+                      Tomorrow:{' '}
+                      <Text
+                        style={{
+                          color:
+                            projectedTomorrow?.kind === 'workout'
+                              ? getGroupStyle(getGroupName(projectedTomorrow.routine.name)).color
+                              : Colors.sky,
+                          fontWeight: '800',
+                        }}
+                      >
+                        {projectedTomorrow?.kind === 'workout'
+                          ? `${projectedTomorrow.routine.name} (${formatFriendlyDate(addDays(todayStr, 1))})`
+                          : projectedTomorrow?.kind === 'rest'
+                          ? `Rest Day (${formatFriendlyDate(addDays(todayStr, 1))})`
+                          : 'Flexible rotation'}
+                      </Text>
+                    </Text>
+
+                    <View style={styles.completedTodayActions}>
+                      <Button
+                        title="Edit / View Sets"
+                        variant="secondary"
+                        size="sm"
+                        onPress={() =>
+                          navigation.navigate('CalendarDay', {
+                            dateString: todayStr,
+                            editLogId: log.id,
+                          })
+                        }
+                        style={{ flex: 1 }}
+                      />
+                      <TouchableOpacity
+                        style={styles.deleteLogBtn}
+                        onPress={() => setDeleteLogTarget(log)}
+                        activeOpacity={0.75}
+                        accessibilityRole="button"
+                        accessibilityLabel="Delete logged workout"
+                      >
+                        <Trash2 size={16} color={Colors.danger} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          ) : !nextUp ? (
             <View style={styles.emptyPlanCard}>
               <Text style={styles.emptyPlanTitle}>Nothing scheduled for today</Text>
               <Text style={styles.emptyPlanSub}>
@@ -416,7 +577,10 @@ export const HomeScreen: React.FC = () => {
                   </View>
 
                   <TouchableOpacity
-                    style={styles.heroStartBtn}
+                    style={[
+                      styles.heroStartBtn,
+                      { borderRadius: getNestedRadius(24, 0, 18, 12) },
+                    ]}
                     onPress={() => navigation.navigate('ActiveWorkout', { routineId: routine.id })}
                     activeOpacity={0.85}
                   >
@@ -471,10 +635,15 @@ export const HomeScreen: React.FC = () => {
 
                     <View style={styles.pastActionsRow}>
                       <Button
-                        title="View sets"
+                        title="Edit"
                         variant="secondary"
                         size="sm"
-                        onPress={() => navigation.navigate('CalendarDay', { dateString: selectedDate })}
+                        onPress={() =>
+                          navigation.navigate('CalendarDay', {
+                            dateString: selectedDate,
+                            editLogId: log.id,
+                          })
+                        }
                         style={{ flex: 1 }}
                       />
                       <Button
@@ -490,18 +659,99 @@ export const HomeScreen: React.FC = () => {
                         }
                         style={{ flex: 1 }}
                       />
+                      <TouchableOpacity
+                        style={styles.deleteLogBtn}
+                        onPress={() => setDeleteLogTarget(log)}
+                        activeOpacity={0.75}
+                        accessibilityRole="button"
+                        accessibilityLabel="Delete logged workout"
+                      >
+                        <Trash2 size={16} color={Colors.danger} />
+                      </TouchableOpacity>
                     </View>
                   </View>
                 );
               })}
             </View>
           )
+        ) : projectedSelected?.kind === 'workout' ? (
+          (() => {
+            const routine = projectedSelected.routine;
+            const grp = getGroupStyle(getGroupName(routine.name));
+            const estMins = estimateRoutineMinutes(routine);
+            const exList = routine.exercises || [];
+            const visibleEx = exList.slice(0, 4);
+            const remainingEx = Math.max(0, exList.length - visibleEx.length);
+
+            return (
+              <View style={[styles.heroCard, { backgroundColor: grp.color }]}>
+                <View style={styles.heroTopRow}>
+                  <View style={styles.heroPillDark}>
+                    <Text style={styles.heroPillDarkText}>
+                      SCHEDULED · {formatFriendlyDate(selectedDate).toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={styles.heroDurationBubble}>
+                    <Text style={styles.heroDurationNum}>{estMins}</Text>
+                    <Text style={styles.heroDurationUnit}>mins</Text>
+                  </View>
+                </View>
+
+                <Text style={styles.heroRoutineName}>{routine.name}</Text>
+
+                {visibleEx.length > 0 ? (
+                  <View style={styles.projectedExList}>
+                    {visibleEx.map((re, idx) => (
+                      <View key={re.id || idx} style={styles.projectedExRow}>
+                        <Text style={styles.projectedExName} numberOfLines={1}>
+                          {idx + 1}. {re.exercise?.name || re.exerciseId}
+                        </Text>
+                        <Text style={styles.projectedExMeta}>
+                          {re.targetSets}×{re.targetRepsMin === re.targetRepsMax ? re.targetRepsMin : `${re.targetRepsMin}-${re.targetRepsMax}`}
+                        </Text>
+                      </View>
+                    ))}
+                    {remainingEx > 0 ? (
+                      <Text style={styles.projectedMoreText}>
+                        + {remainingEx} more exercise{remainingEx > 1 ? 's' : ''}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            );
+          })()
+        ) : projectedSelected?.kind === 'rest' ? (
+          <View style={styles.restHeroCard}>
+            <View style={styles.heroTopRow}>
+              <View style={styles.restBadgePill}>
+                <Moon size={14} color={Colors.accent} />
+                <Text style={styles.restBadgeText}>SCHEDULED REST DAY</Text>
+              </View>
+            </View>
+            <Text style={styles.restHeroTitle}>Rest &amp; Recovery</Text>
+            <Text style={styles.restHeroSub}>
+              Scheduled recovery day in your rotation on {formatFriendlyDate(selectedDate)}.
+            </Text>
+          </View>
         ) : (
           <View style={styles.emptyPlanCard}>
             <Text style={styles.emptyPlanTitle}>Nothing scheduled for {formatFriendlyDate(selectedDate)}</Text>
             <Text style={styles.emptyPlanSub}>
-              Your plan runs on a flexible rotation — workouts aren't locked to future calendar dates.
+              {activePlan
+                ? `This date falls outside ${activePlan.name}'s active window.`
+                : 'Import a .plan.json file to populate your upcoming workout schedule.'}
             </Text>
+            {!activePlan ? (
+              <Button
+                title="Import a plan"
+                variant="primary"
+                size="sm"
+                icon={<Upload size={14} color={Colors.buttonText} />}
+                onPress={() => navigation.navigate('PlanImport')}
+                style={{ marginTop: 4 }}
+              />
+            ) : null}
           </View>
         )}
 
@@ -528,6 +778,7 @@ export const HomeScreen: React.FC = () => {
                     style={[styles.filterChip, active && styles.filterChipActive]}
                     onPress={() => setSelectedChip(chip)}
                   >
+                    {active ? <Check size={12} color={Colors.background} strokeWidth={3} /> : null}
                     <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
                       {chip}
                     </Text>
@@ -541,7 +792,14 @@ export const HomeScreen: React.FC = () => {
                 const grp = getGroupStyle(getGroupName(routine.name));
                 const GroupIcon = grp.icon;
                 const estMins = estimateRoutineMinutes(routine);
-                const isNext = routine.id === nextUpRoutineId;
+                const effectiveNextUpId =
+                  hasCompletedToday && hasWeeklySchedule(weeklySchedule)
+                    ? projectedTomorrow?.kind === 'workout'
+                      ? projectedTomorrow.routine.id
+                      : null
+                    : nextUpRoutineId;
+                const isNext = routine.id === effectiveNextUpId;
+                const weekdayTags = routineWeekdaysMap.get(routine.id) || [];
 
                 return (
                   <TouchableOpacity
@@ -559,6 +817,11 @@ export const HomeScreen: React.FC = () => {
                         <Text style={styles.planCardName} numberOfLines={1}>
                           {routine.name}
                         </Text>
+                        {weekdayTags.length > 0 ? (
+                          <View style={styles.weekdayTag}>
+                            <Text style={styles.weekdayTagText}>{weekdayTags.join(' · ')}</Text>
+                          </View>
+                        ) : null}
                         {isNext ? (
                           <View style={styles.nextUpTag}>
                             <Text style={styles.nextUpTagText}>NEXT UP</Text>
@@ -688,6 +951,39 @@ export const HomeScreen: React.FC = () => {
           </View>
         </View>
       </Modal>
+
+      <Modal
+        visible={deleteLogTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDeleteLogTarget(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Delete Workout?</Text>
+            <Text style={styles.deleteModalBody}>
+              This removes {deleteLogTarget?.name || 'this workout'}, clears today’s completion so
+              you can start again, and recalculates your PRs.
+            </Text>
+            <View style={styles.modalActionsRow}>
+              <Button
+                title="Cancel"
+                variant="secondary"
+                size="md"
+                onPress={() => setDeleteLogTarget(null)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Delete"
+                variant="danger"
+                size="md"
+                onPress={handleConfirmDeleteLog}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -725,17 +1021,17 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 2,
   },
+  headerIconsCluster: {
+    padding: 4,
+  },
   headerIcons: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 4,
   },
   iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: Colors.card,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    width: 36,
+    height: 36,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -789,11 +1085,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: Colors.card,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    borderRadius: 12,
-    paddingVertical: 9,
+    paddingVertical: 10,
     paddingHorizontal: 14,
     marginBottom: 18,
   },
@@ -818,12 +1110,13 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   weekCellToday: {
-    borderColor: Colors.primary,
+    borderColor: Colors.primaryBorder,
     backgroundColor: Colors.cardElevated,
   },
   weekCellSelected: {
     backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
+    borderColor: Colors.text,
+    borderWidth: 2,
   },
   weekDayLabel: {
     fontSize: 10,
@@ -857,6 +1150,12 @@ const styles = StyleSheet.create({
     borderRadius: 7,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  weekProjectedRing: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: 'transparent',
   },
   weekNextMarker: {
     width: 6,
@@ -998,6 +1297,57 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
+  completedTodayCard: {
+    backgroundColor: Colors.card,
+    borderRadius: 22,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    gap: 10,
+  },
+  completedTodayMeta: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+  },
+  completedTodayTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: Colors.text,
+  },
+  completedTodayNext: {
+    fontSize: 13,
+    color: Colors.textSecondary,
+  },
+  projectedExList: {
+    backgroundColor: 'rgba(14, 15, 18, 0.12)',
+    borderRadius: 12,
+    padding: 12,
+    gap: 6,
+  },
+  projectedExRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  projectedExName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '800',
+    color: Colors.buttonText,
+  },
+  projectedExMeta: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: 'rgba(14, 15, 18, 0.75)',
+  },
+  projectedMoreText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: 'rgba(14, 15, 18, 0.72)',
+    marginTop: 2,
+  },
   heroCard: {
     borderRadius: 24,
     padding: 18,
@@ -1082,16 +1432,20 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
   },
   filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingVertical: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 15,
     borderRadius: 20,
     backgroundColor: Colors.card,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Colors.cardBorder,
   },
   filterChipActive: {
     backgroundColor: Colors.text,
-    borderColor: Colors.text,
+    borderColor: Colors.primary,
+    borderWidth: 2,
   },
   filterChipText: {
     fontSize: 13,
@@ -1143,6 +1497,41 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '900',
     color: Colors.primary,
+  },
+  weekdayTag: {
+    backgroundColor: 'rgba(14, 15, 18, 0.14)',
+    borderRadius: 8,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+  },
+  weekdayTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: Colors.buttonText,
+  },
+  completedTodayActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  deleteLogBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 69, 58, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 69, 58, 0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteModalBody: {
+    fontSize: 13,
+    color: Colors.textSecondary,
+    lineHeight: 20,
+  },
+  modalActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
   },
   planCardMeta: {
     fontSize: 12,

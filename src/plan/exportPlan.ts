@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import { PlanRepository } from '../database/repositories/planRepository';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { CycleRepository } from '../database/repositories/cycleRepository';
+import { hasWeeklySchedule } from '../utils/scheduleProjection';
 import { PlanDaySpec, PlanExerciseDefinition, PlanFileV1 } from './planTypes';
 
 export async function exportActivePlan(): Promise<PlanFileV1 | null> {
@@ -12,6 +13,7 @@ export async function exportActivePlan(): Promise<PlanFileV1 | null> {
   }
 
   const cycle = await CycleRepository.getCycle();
+  const weeklySchedule = await CycleRepository.getWeeklySchedule();
   const restRules = await CycleRepository.getRestRules();
   const deloads = await CycleRepository.getDeloads();
 
@@ -72,6 +74,7 @@ export async function exportActivePlan(): Promise<PlanFileV1 | null> {
       ...(activePlan?.notes ? { notes: activePlan.notes } : {}),
     },
     cycle: effectiveCycle,
+    ...(hasWeeklySchedule(weeklySchedule) ? { weeklySchedule } : {}),
     restRules,
     deloads,
     exercises: Array.from(exerciseMap.values()),

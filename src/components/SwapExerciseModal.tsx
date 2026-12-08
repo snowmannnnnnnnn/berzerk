@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, TextInput, FlatList } from 'react-native';
 import { RefreshCw, Search, X, Check, Dumbbell } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
+import { GlassSurface } from './GlassSurface';
 import { Exercise, MuscleGroup } from '../types';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
 import { Badge } from './Badge';
@@ -64,7 +65,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={styles.container}>
+        <GlassSurface borderRadius={24} blurIntensity={65} style={styles.container}>
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
@@ -105,16 +106,20 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
               showsHorizontalScrollIndicator={false}
               data={muscleCategories}
               keyExtractor={(item) => item}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[styles.filterChip, selectedMuscle === item && styles.filterChipActive]}
-                  onPress={() => setSelectedMuscle(item)}
-                >
-                  <Text style={[styles.filterText, selectedMuscle === item && styles.filterTextActive]}>
-                    {item}
-                  </Text>
-                </TouchableOpacity>
-              )}
+              renderItem={({ item }) => {
+                const isSelected = selectedMuscle === item;
+                return (
+                  <TouchableOpacity
+                    style={[styles.filterChip, isSelected && styles.filterChipActive]}
+                    onPress={() => setSelectedMuscle(item)}
+                  >
+                    {isSelected ? <Check size={12} color={Colors.primary} strokeWidth={3} /> : null}
+                    <Text style={[styles.filterText, isSelected && styles.filterTextActive]}>
+                      {item}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              }}
             />
           </View>
 
@@ -122,6 +127,8 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
           <FlatList
             data={filteredExercises}
             keyExtractor={(item) => item.id}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.listContainer}
             renderItem={({ item }) => (
               <TouchableOpacity
@@ -150,11 +157,22 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
                 <Dumbbell size={32} color={Colors.textMuted} />
-                <Text style={styles.emptyText}>No matching exercises found.</Text>
+                <Text style={styles.emptyText}>
+                  No exercises match{searchQuery ? ` "${searchQuery}"` : ''} in {selectedMuscle}.
+                </Text>
+                <TouchableOpacity
+                  style={styles.clearFiltersBtn}
+                  onPress={() => {
+                    setSearchQuery('');
+                    setSelectedMuscle('All');
+                  }}
+                >
+                  <Text style={styles.clearFiltersBtnText}>Clear filters</Text>
+                </TouchableOpacity>
               </View>
             }
           />
-        </View>
+        </GlassSurface>
       </View>
     </Modal>
   );
@@ -168,13 +186,10 @@ const styles = StyleSheet.create({
   },
   container: {
     height: '80%',
-    backgroundColor: Colors.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
     paddingTop: 20,
     paddingHorizontal: 20,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
   },
   header: {
     flexDirection: 'row',
@@ -224,17 +239,21 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingVertical: 6,
     paddingHorizontal: 12,
     backgroundColor: Colors.cardElevated,
     borderRadius: 8,
     marginRight: 8,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Colors.cardBorder,
   },
   filterChipActive: {
     backgroundColor: Colors.primarySoft,
     borderColor: Colors.primary,
+    borderWidth: 2,
   },
   filterText: {
     color: Colors.textSecondary,
@@ -291,5 +310,20 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontSize: 14,
     fontWeight: '600',
+    textAlign: 'center',
+  },
+  clearFiltersBtn: {
+    marginTop: 4,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: Colors.primarySoft,
+    borderWidth: 1,
+    borderColor: Colors.primaryBorder,
+  },
+  clearFiltersBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.primary,
   },
 });

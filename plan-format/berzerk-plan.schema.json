@@ -52,6 +52,19 @@
         "pattern": "^(rest|[a-z0-9]+(?:-[a-z0-9]+)*)$"
       }
     },
+    "weeklySchedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mon": { "type": ["string", "null"], "pattern": "^(rest|[a-z0-9]+(?:-[a-z0-9]+)*)$" },
+        "tue": { "type": ["string", "null"], "pattern": "^(rest|[a-z0-9]+(?:-[a-z0-9]+)*)$" },
+        "wed": { "type": ["string", "null"], "pattern": "^(rest|[a-z0-9]+(?:-[a-z0-9]+)*)$" },
+        "thu": { "type": ["string", "null"], "pattern": "^(rest|[a-z0-9]+(?:-[a-z0-9]+)*)$" },
+        "fri": { "type": ["string", "null"], "pattern": "^(rest|[a-z0-9]+(?:-[a-z0-9]+)*)$" },
+        "sat": { "type": ["string", "null"], "pattern": "^(rest|[a-z0-9]+(?:-[a-z0-9]+)*)$" },
+        "sun": { "type": ["string", "null"], "pattern": "^(rest|[a-z0-9]+(?:-[a-z0-9]+)*)$" }
+      }
+    },
     "restRules": {
       "type": "object",
       "required": ["byReps"],

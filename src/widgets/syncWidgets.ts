@@ -13,6 +13,7 @@ import {
 } from '../utils/dateUtils';
 import { formatRestShort } from '../utils/restRules';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
+import { getWeekdayKey, hasWeeklySchedule } from '../utils/scheduleProjection';
 import { BerzerkWidgetSnapshot, WidgetExercisePreview } from './widgetTypes';
 import { RoutineExercise } from '../types';
 
@@ -59,11 +60,12 @@ export async function buildWidgetSnapshot(): Promise<BerzerkWidgetSnapshot> {
   const todayStr = getTodayDateString();
   const weekDays = getWeekDates(todayStr);
 
-  const [nextUp, cycle, pointer, activeDeload, activePlan, exercises, weekLogs] =
+  const [nextUp, cycle, pointer, weeklySchedule, activeDeload, activePlan, exercises, weekLogs] =
     await Promise.all([
       CycleRepository.getNextUp(),
       CycleRepository.getCycle(),
       CycleRepository.getPointer(),
+      CycleRepository.getWeeklySchedule(),
       CycleRepository.getActiveDeload(todayStr),
       PlanRepository.getActivePlan(),
       ExerciseRepository.getAll(),
@@ -118,10 +120,14 @@ export async function buildWidgetSnapshot(): Promise<BerzerkWidgetSnapshot> {
     };
   }
 
+  const pinnedTodayLabel = hasWeeklySchedule(weeklySchedule)
+    ? getWeekdayKey(todayStr).toUpperCase()
+    : null;
+
   if (nextUp.kind === 'rest') {
     const nextName = nextUp.nextWorkoutAfterRest?.name || 'Next Cycle';
     return {
-      dayLabel: `DAY ${nextUp.pointer + 1}`,
+      dayLabel: pinnedTodayLabel || `DAY ${nextUp.pointer + 1}`,
       title: 'REST DAY',
       badge: 'REST',
       accentHex: Colors.sky,
@@ -169,7 +175,7 @@ export async function buildWidgetSnapshot(): Promise<BerzerkWidgetSnapshot> {
   });
 
   return {
-    dayLabel: `DAY ${nextUp.pointer + 1}`,
+    dayLabel: pinnedTodayLabel || `DAY ${nextUp.pointer + 1}`,
     title: routine.name.toUpperCase(),
     badge: isDeload ? 'DELOAD' : group.toUpperCase(),
     accentHex: isDeload ? Colors.sky : grpStyle.color,

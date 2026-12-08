@@ -2,26 +2,46 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, ChevronRight, Clock, Zap, Dumbbell, Award } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, Clock, Zap, Dumbbell, Award, Moon } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
+import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
-import { formatDate, generateMonthGrid, getTodayDateString, toLocalDateString } from '../utils/dateUtils';
+import { CycleRepository } from '../database/repositories/cycleRepository';
+import { RoutineRepository } from '../database/repositories/routineRepository';
+import { PlanRepository } from '../database/repositories/planRepository';
+import { formatDate, formatFriendlyDate, generateMonthGrid, getTodayDateString, toLocalDateString } from '../utils/dateUtils';
+import { estimateRoutineMinutes } from '../utils/restRules';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
-import { WorkoutLog } from '../types';
+import { getProjectionAnchorDate, projectScheduleForDate } from '../utils/scheduleProjection';
+import { WeeklySchedule } from '../plan/planTypes';
+import { PlanMeta, Routine, WorkoutLog } from '../types';
 
 export const CalendarScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
+  const todayStr = getTodayDateString();
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth() + 1);
-  const [selectedDate, setSelectedDate] = useState<string>(getTodayDateString());
+  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [logsByDate, setLogsByDate] = useState<Map<string, WorkoutLog[]>>(new Map());
+  const [cycle, setCycle] = useState<string[]>([]);
+  const [cyclePointer, setCyclePointer] = useState(0);
+  const [weeklySchedule, setWeeklySchedule] = useState<WeeklySchedule | null>(null);
+  const [routineMap, setRoutineMap] = useState<Map<string, Routine>>(new Map());
+  const [activePlan, setActivePlan] = useState<PlanMeta | null>(null);
 
   const loadData = async () => {
-    const allLogs = await WorkoutLogRepository.getAll();
+    const [allLogs, cyc, ptr, ws, activeRoutines, plan] = await Promise.all([
+      WorkoutLogRepository.getAll(),
+      CycleRepository.getCycle(),
+      CycleRepository.getPointer(),
+      CycleRepository.getWeeklySchedule(),
+      RoutineRepository.getAll(false),
+      PlanRepository.getActivePlan(),
+    ]);
     const map = new Map<string, WorkoutLog[]>();
     for (const log of allLogs) {
       const ds = toLocalDateString(new Date(log.startTime));
@@ -30,6 +50,11 @@ export const CalendarScreen: React.FC = () => {
       map.set(ds, arr);
     }
     setLogsByDate(map);
+    setCycle(cyc);
+    setCyclePointer(ptr);
+    setWeeklySchedule(ws);
+    setRoutineMap(new Map(activeRoutines.map((r) => [r.id, r])));
+    setActivePlan(plan);
   };
 
   useFocusEffect(
@@ -59,6 +84,21 @@ export const CalendarScreen: React.FC = () => {
   const monthGrid = generateMonthGrid(currentYear, currentMonth);
   const monthRows = Array.from({ length: 6 }, (_, r) => monthGrid.slice(r * 7, r * 7 + 7));
   const selectedLogs = logsByDate.get(selectedDate) || [];
+  const hasCompletedToday = (logsByDate.get(todayStr) || []).length > 0;
+  const anchorDate = getProjectionAnchorDate(todayStr, hasCompletedToday);
+  const selectedProjected =
+    selectedLogs.length === 0 && selectedDate >= anchorDate
+      ? projectScheduleForDate({
+          targetDate: selectedDate,
+          todayStr,
+          hasCompletedToday,
+          cycle,
+          pointer: cyclePointer,
+          routineMap,
+          endDate: activePlan?.endDate,
+          weeklySchedule,
+        })
+      : null;
   const monthNames = [
     'January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December',
@@ -67,7 +107,8 @@ export const CalendarScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
-      <Header title="HISTORY" subtitle="Completed workouts by date" />
+      <AmbientBackdrop />
+      <Header title="Calendar" subtitle="Completed workouts & upcoming schedule" />
 
       <ScrollView
         style={styles.contentScroll}
@@ -99,6 +140,19 @@ export const CalendarScreen: React.FC = () => {
               {row.map((day) => {
                 const dayLogs = logsByDate.get(day.dateString) || [];
                 const isSelected = selectedDate === day.dateString;
+                const projected =
+                  dayLogs.length === 0 && day.dateString >= anchorDate
+                    ? projectScheduleForDate({
+                        targetDate: day.dateString,
+                        todayStr,
+                        hasCompletedToday,
+                        cycle,
+                        pointer: cyclePointer,
+                        routineMap,
+                        endDate: activePlan?.endDate,
+                        weeklySchedule,
+                      })
+                    : null;
 
                 return (
                   <TouchableOpacity
@@ -124,18 +178,33 @@ export const CalendarScreen: React.FC = () => {
                     </Text>
 
                     <View style={styles.dotsRow}>
-                      {dayLogs.slice(0, 3).map((l, i) => {
-                        const grp = getGroupStyle(getGroupName(l.name));
-                        return (
-                          <View
-                            key={i}
-                            style={[
-                              styles.logDot,
-                              { backgroundColor: isSelected ? Colors.buttonText : grp.color },
-                            ]}
-                          />
-                        );
-                      })}
+                      {dayLogs.length > 0 ? (
+                        dayLogs.slice(0, 3).map((l, i) => {
+                          const grp = getGroupStyle(getGroupName(l.name));
+                          return (
+                            <View
+                              key={i}
+                              style={[
+                                styles.logDot,
+                                { backgroundColor: isSelected ? Colors.buttonText : grp.color },
+                              ]}
+                            />
+                          );
+                        })
+                      ) : projected ? (
+                        <View
+                          style={[
+                            styles.projectedDotRing,
+                            {
+                              borderColor: isSelected
+                                ? Colors.buttonText
+                                : projected.kind === 'workout'
+                                ? getGroupStyle(getGroupName(projected.routine.name)).color
+                                : Colors.sky,
+                            },
+                          ]}
+                        />
+                      ) : null}
                     </View>
                   </TouchableOpacity>
                 );
@@ -147,13 +216,65 @@ export const CalendarScreen: React.FC = () => {
         <Text style={styles.sectionHeader}>{formatDate(selectedDate).toUpperCase()}</Text>
 
         {selectedLogs.length === 0 ? (
-          <Card style={styles.emptyDayCard}>
-            <Dumbbell size={26} color={Colors.textMuted} />
-            <Text style={styles.emptyDayTitle}>No workouts logged</Text>
-            <Text style={styles.emptyDaySub}>
-              Completed sessions appear here with colored markers so you can inspect every set.
-            </Text>
-          </Card>
+          selectedProjected?.kind === 'workout' ? (
+            (() => {
+              const routine = selectedProjected.routine;
+              const grp = getGroupStyle(getGroupName(routine.name));
+              const estMins = estimateRoutineMinutes(routine);
+              const exList = routine.exercises || [];
+              const visibleEx = exList.slice(0, 4);
+              const remainingEx = Math.max(0, exList.length - visibleEx.length);
+
+              return (
+                <View style={[styles.projectedCard, { backgroundColor: grp.color }]}>
+                  <View style={styles.projectedHeaderRow}>
+                    <View style={styles.projectedTagPill}>
+                      <Text style={styles.projectedTagText}>
+                        SCHEDULED · {formatFriendlyDate(selectedDate).toUpperCase()}
+                      </Text>
+                    </View>
+                    <Text style={styles.projectedMinsText}>{estMins} mins</Text>
+                  </View>
+                  <Text style={styles.projectedTitle}>{routine.name}</Text>
+                  {visibleEx.length > 0 ? (
+                    <View style={styles.projectedExList}>
+                      {visibleEx.map((re, idx) => (
+                        <View key={re.id || idx} style={styles.projectedExRow}>
+                          <Text style={styles.projectedExName} numberOfLines={1}>
+                            {idx + 1}. {re.exercise?.name || re.exerciseId}
+                          </Text>
+                          <Text style={styles.projectedExMeta}>
+                            {re.targetSets}×{re.targetRepsMin === re.targetRepsMax ? re.targetRepsMin : `${re.targetRepsMin}-${re.targetRepsMax}`}
+                          </Text>
+                        </View>
+                      ))}
+                      {remainingEx > 0 ? (
+                        <Text style={styles.projectedMoreText}>
+                          + {remainingEx} more exercise{remainingEx > 1 ? 's' : ''}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })()
+          ) : selectedProjected?.kind === 'rest' ? (
+            <Card style={styles.emptyDayCard}>
+              <Moon size={26} color={Colors.sky} />
+              <Text style={styles.emptyDayTitle}>Scheduled Rest Day</Text>
+              <Text style={styles.emptyDaySub}>
+                Recovery day in your rotation on {formatFriendlyDate(selectedDate)}.
+              </Text>
+            </Card>
+          ) : (
+            <Card style={styles.emptyDayCard}>
+              <Dumbbell size={26} color={Colors.textMuted} />
+              <Text style={styles.emptyDayTitle}>No workouts logged</Text>
+              <Text style={styles.emptyDaySub}>
+                Completed sessions and upcoming scheduled days appear here.
+              </Text>
+            </Card>
+          )
         ) : (
           selectedLogs.map((log) => {
             const grp = getGroupStyle(getGroupName(log.name));
@@ -193,7 +314,7 @@ export const CalendarScreen: React.FC = () => {
                 </View>
 
                 <Button
-                  title="View full workout sets"
+                  title="Edit / View sets"
                   variant="secondary"
                   size="sm"
                   onPress={() => navigation.navigate('CalendarDay', { dateString: selectedDate })}
@@ -271,7 +392,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primarySoft,
   },
   dayCellSelected: {
-    borderColor: Colors.primary,
+    borderColor: Colors.text,
+    borderWidth: 2,
     backgroundColor: Colors.primary,
   },
   dayNumberText: {
@@ -299,6 +421,73 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
+  },
+  projectedDotRing: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    borderWidth: 1.8,
+    backgroundColor: 'transparent',
+  },
+  projectedCard: {
+    borderRadius: 20,
+    padding: 16,
+    gap: 10,
+  },
+  projectedHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  projectedTagPill: {
+    backgroundColor: 'rgba(14, 15, 18, 0.14)',
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+  },
+  projectedTagText: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: Colors.buttonText,
+  },
+  projectedMinsText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.buttonText,
+  },
+  projectedTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: Colors.buttonText,
+  },
+  projectedExList: {
+    backgroundColor: 'rgba(14, 15, 18, 0.12)',
+    borderRadius: 12,
+    padding: 12,
+    gap: 5,
+  },
+  projectedExRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  projectedExName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '800',
+    color: Colors.buttonText,
+  },
+  projectedExMeta: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: 'rgba(14, 15, 18, 0.75)',
+  },
+  projectedMoreText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: 'rgba(14, 15, 18, 0.72)',
+    marginTop: 2,
   },
   sectionHeader: {
     fontSize: 12,

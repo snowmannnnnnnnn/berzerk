@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, Modal } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { Search, Plus, Dumbbell, Filter, X, ChevronRight } from 'lucide-react-native';
+import { Search, Plus, Dumbbell, X, ChevronRight, Check } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
@@ -106,16 +106,20 @@ export const CatalogScreen: React.FC<{ embedded?: boolean }> = ({ embedded = fal
           data={categories}
           keyExtractor={(item) => item}
           contentContainerStyle={{ gap: 8 }}
-          renderItem={({ item }) => (
-            <TouchableOpacity
-              style={[styles.categoryChip, selectedCategory === item && styles.categoryChipActive]}
-              onPress={() => setSelectedCategory(item)}
-            >
-              <Text style={[styles.categoryText, selectedCategory === item && styles.categoryTextActive]}>
-                {item}
-              </Text>
-            </TouchableOpacity>
-          )}
+          renderItem={({ item }) => {
+            const isSelected = selectedCategory === item;
+            return (
+              <TouchableOpacity
+                style={[styles.categoryChip, isSelected && styles.categoryChipActive]}
+                onPress={() => setSelectedCategory(item)}
+              >
+                {isSelected ? <Check size={12} color={Colors.primary} strokeWidth={3} /> : null}
+                <Text style={[styles.categoryText, isSelected && styles.categoryTextActive]}>
+                  {item}
+                </Text>
+              </TouchableOpacity>
+            );
+          }}
         />
       </View>
 
@@ -123,7 +127,26 @@ export const CatalogScreen: React.FC<{ embedded?: boolean }> = ({ embedded = fal
       <FlatList
         data={filteredExercises}
         keyExtractor={(item) => item.id}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.listContent}
+        ListEmptyComponent={
+          <View style={styles.emptyBox}>
+            <Dumbbell size={30} color={Colors.textMuted} />
+            <Text style={styles.emptyTitle}>
+              No exercises found{searchQuery ? ` for "${searchQuery}"` : ''} in {selectedCategory}
+            </Text>
+            <TouchableOpacity
+              style={styles.clearFilterBtn}
+              onPress={() => {
+                setSearchQuery('');
+                setSelectedCategory('All');
+              }}
+            >
+              <Text style={styles.clearFilterText}>Clear filters</Text>
+            </TouchableOpacity>
+          </View>
+        }
         renderItem={({ item }) => (
           <TouchableOpacity
             style={styles.exerciseItemCard}
@@ -205,16 +228,20 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   categoryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingVertical: 6,
     paddingHorizontal: 12,
     backgroundColor: Colors.cardElevated,
     borderRadius: 8,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Colors.cardBorder,
   },
   categoryChipActive: {
     backgroundColor: Colors.primarySoft,
     borderColor: Colors.primary,
+    borderWidth: 2,
   },
   categoryText: {
     color: Colors.textSecondary,
@@ -248,6 +275,31 @@ const styles = StyleSheet.create({
   badgeRow: {
     flexDirection: 'row',
     gap: 6,
+  },
+  emptyBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+    gap: 10,
+  },
+  emptyTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
+  clearFilterBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: Colors.primarySoft,
+    borderWidth: 1,
+    borderColor: Colors.primaryBorder,
+  },
+  clearFilterText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.primary,
   },
   modalOverlay: {
     flex: 1,
