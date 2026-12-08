@@ -15,10 +15,18 @@
       "distribution": "internal"
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "credentialsSource": "local"
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6844703196",
+        "ascApiKeyPath": "./certs/AuthKey_7PW46P8N27.p8",
+        "ascApiKeyId": "7PW46P8N27",
+        "ascApiKeyIssuerId": "42aa0687-dc9e-4b0b-9e85-1e993f4487f0"
+      }
+    }
   }
 }

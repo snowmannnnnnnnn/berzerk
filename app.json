@@ -15,15 +15,16 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.snowmannnnnnnn.berzerk",
+      "bundleIdentifier": "com.snowmannnnnnnnn.berzerk",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       },
       "entitlements": {
         "com.apple.security.application-groups": [
-          "group.com.snowmannnnnnnn.berzerk"
+          "group.com.snowmannnnnnnnn.berzerk"
         ]
-      }
+      },
+      "buildNumber": "3"
     },
     "android": {
       "adaptiveIcon": {
@@ -34,8 +35,8 @@
       [
         "expo-widgets",
         {
-          "bundleIdentifier": "com.snowmannnnnnnn.berzerk.widgets",
-          "groupIdentifier": "group.com.snowmannnnnnnn.berzerk",
+          "bundleIdentifier": "com.snowmannnnnnnnn.berzerk.widgets",
+          "groupIdentifier": "group.com.snowmannnnnnnnn.berzerk",
           "widgets": [
             {
               "name": "BerzerkNextUpWidget",
@@ -54,6 +55,12 @@
             }
           ]
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "enableRemoteNotifications": false
+        }
       ]
     ],
     "extra": {
@@ -64,10 +71,10 @@
               "appExtensions": [
                 {
                   "targetName": "ExpoWidgetsTarget",
-                  "bundleIdentifier": "com.snowmannnnnnnn.berzerk.widgets",
+                  "bundleIdentifier": "com.snowmannnnnnnnn.berzerk.widgets",
                   "entitlements": {
                     "com.apple.security.application-groups": [
-                      "group.com.snowmannnnnnnn.berzerk"
+                      "group.com.snowmannnnnnnnn.berzerk"
                     ]
                   }
                 }
