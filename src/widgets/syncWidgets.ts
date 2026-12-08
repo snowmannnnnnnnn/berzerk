@@ -115,7 +115,7 @@ export async function buildWidgetSnapshot(): Promise<BerzerkWidgetSnapshot> {
           restLabel: 'Open',
         },
       ],
-      routineId: null,
+      routineId: '',
       deepLinkUrl: 'berzerk://home',
     };
   }
@@ -151,7 +151,7 @@ export async function buildWidgetSnapshot(): Promise<BerzerkWidgetSnapshot> {
           restLabel: 'Next',
         },
       ],
-      routineId: nextUp.nextWorkoutAfterRest?.id || null,
+      routineId: nextUp.nextWorkoutAfterRest?.id || '',
       deepLinkUrl: 'berzerk://home',
     };
   }
@@ -193,6 +193,29 @@ export async function buildWidgetSnapshot(): Promise<BerzerkWidgetSnapshot> {
   };
 }
 
+/**
+ * iOS UserDefaults rejects NSNull inside dictionaries/arrays with an uncaught
+ * NSInvalidArgumentException. Recursively strip null/undefined before writing
+ * any snapshot into ExpoWidgets / UserDefaults.
+ */
+function sanitizeForPlist<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== null && item !== undefined)
+      .map((item) => sanitizeForPlist(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== null && v !== undefined) {
+        out[k] = sanitizeForPlist(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export async function syncBerzerkWidgets(): Promise<void> {
   if (Platform.OS !== 'ios') return;
 
@@ -200,7 +223,7 @@ export async function syncBerzerkWidgets(): Promise<void> {
     if (isRunningInExpoGo()) return;
     if (!requireOptionalNativeModule('ExpoWidgets')) return;
 
-    const snapshot = await buildWidgetSnapshot();
+    const snapshot = sanitizeForPlist(await buildWidgetSnapshot());
     const { BerzerkNextUpWidget } = require('./BerzerkNextUpWidget') as typeof import('./BerzerkNextUpWidget');
     BerzerkNextUpWidget.updateSnapshot(snapshot);
   } catch {

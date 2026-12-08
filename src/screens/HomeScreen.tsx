@@ -126,7 +126,9 @@ export const HomeScreen: React.FC = () => {
 
   useFocusEffect(
     useCallback(() => {
-      loadData(weekOffset);
+      loadData(weekOffset).catch((err) => {
+        console.warn('HomeScreen loadData failed:', err);
+      });
     }, [weekOffset])
   );
 

@@ -115,13 +115,44 @@ const TabNavigator = () => {
 
 export default function App() {
   const [isReady, setIsReady] = useState(false);
+  const [fatalJsError, setFatalJsError] = useState<string | null>(null);
 
   useEffect(() => {
+    const errorUtils = (globalThis as any).ErrorUtils;
+    if (!errorUtils || typeof errorUtils.setGlobalHandler !== 'function') return;
+    const prevHandler =
+      typeof errorUtils.getGlobalHandler === 'function' ? errorUtils.getGlobalHandler() : null;
+
+    errorUtils.setGlobalHandler((error: unknown, isFatal?: boolean) => {
+      const msg =
+        error instanceof Error
+          ? `${error.name}: ${error.message}\n${(error.stack || '').slice(0, 400)}`
+          : String(error);
+      if (isFatal) {
+        setFatalJsError(msg);
+        return;
+      }
+      if (prevHandler) {
+        prevHandler(error, isFatal);
+      }
+    });
+
+    return () => {
+      if (prevHandler) {
+        errorUtils.setGlobalHandler(prevHandler);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    let widgetTimer: ReturnType<typeof setTimeout> | null = null;
     const setup = async () => {
       try {
         await initializeDatabase();
         syncDailyWorkoutNotification().catch(() => {});
-        syncBerzerkWidgets().catch(() => {});
+        widgetTimer = setTimeout(() => {
+          syncBerzerkWidgets().catch(() => {});
+        }, 1200);
       } catch (err) {
         console.error('Initialization error:', err);
       } finally {
@@ -129,6 +160,9 @@ export default function App() {
       }
     };
     setup();
+    return () => {
+      if (widgetTimer) clearTimeout(widgetTimer);
+    };
   }, []);
 
   const handleDeepLink = useCallback(async (url: string | null | undefined) => {
@@ -163,6 +197,27 @@ export default function App() {
     return () => subscription.remove();
   }, [isReady, handleDeepLink]);
 
+  if (fatalJsError) {
+    return (
+      <View style={styles.errorContainer}>
+        <StatusBar barStyle="light-content" />
+        <View style={styles.errorCard}>
+          <Text style={styles.errorTitle}>Startup Error</Text>
+          <Text style={styles.errorBody} numberOfLines={12}>
+            {fatalJsError}
+          </Text>
+          <TouchableOpacity
+            style={styles.retryBtn}
+            onPress={() => setFatalJsError(null)}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.retryBtnText}>Dismiss</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
   if (!isReady) {
     return (
       <SafeAreaProvider>
@@ -178,8 +233,8 @@ export default function App() {
   }
 
   return (
-    <SafeAreaProvider style={{ flex: 1, backgroundColor: Colors.background }}>
-      <AppErrorBoundary>
+    <AppErrorBoundary>
+      <SafeAreaProvider style={{ flex: 1, backgroundColor: Colors.background }}>
         <GestureHandlerRootView style={{ flex: 1, backgroundColor: Colors.background }}>
           <NavigationContainer
             ref={navigationRef}
@@ -220,8 +275,8 @@ export default function App() {
             </Stack.Navigator>
           </NavigationContainer>
         </GestureHandlerRootView>
-      </AppErrorBoundary>
-    </SafeAreaProvider>
+      </SafeAreaProvider>
+    </AppErrorBoundary>
   );
 }
 

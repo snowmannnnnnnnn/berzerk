@@ -18,7 +18,7 @@ export interface BerzerkWidgetSnapshot {
   exerciseCount: number;
   totalWorkingSets: number;
   exercises: WidgetExercisePreview[];
-  routineId: string | null;
+  routineId: string;
   deepLinkUrl: string;
 }
 
@@ -42,6 +42,6 @@ export const FALLBACK_WIDGET_SNAPSHOT: BerzerkWidgetSnapshot = {
       restLabel: 'Start',
     },
   ],
-  routineId: null,
+  routineId: '',
   deepLinkUrl: 'berzerk://home',
 };
