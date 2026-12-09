@@ -1,11 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, TextInput, FlatList } from 'react-native';
 import { RefreshCw, Search, X, Check, Dumbbell } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { GlassSurface } from './GlassSurface';
+import { OnlineSearchFooter } from './OnlineSearchFooter';
 import { Exercise, MuscleGroup } from '../types';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
+import { filterAndRankExercises } from '../utils/exerciseSearch';
 import { Badge } from './Badge';
+
+const SWAP_PAGE_SIZE = 40;
 
 interface SwapExerciseModalProps {
   visible: boolean;
@@ -21,11 +25,17 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   onSelectSwap,
 }) => {
   const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [frequentIds, setFrequentIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | 'All'>('All');
+  const [visibleLimit, setVisibleLimit] = useState(SWAP_PAGE_SIZE);
 
   useEffect(() => {
     if (visible) {
+      setVisibleLimit(SWAP_PAGE_SIZE);
+      setSearchQuery('');
+      setDebouncedQuery('');
       loadExercises();
       if (currentExercise) {
         setSelectedMuscle(currentExercise.category);
@@ -33,20 +43,39 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
     }
   }, [visible, currentExercise]);
 
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+      setVisibleLimit(SWAP_PAGE_SIZE);
+    }, 80);
+    return () => clearTimeout(id);
+  }, [searchQuery]);
+
   const loadExercises = async () => {
-    const list = await ExerciseRepository.getAll();
+    const [list, freq] = await Promise.all([
+      ExerciseRepository.getAll(),
+      ExerciseRepository.getFrequentIds(),
+    ]);
     setExercises(list);
+    setFrequentIds(freq);
   };
 
-  const filteredExercises = exercises.filter((ex) => {
-    const matchesMuscle = selectedMuscle === 'All' || ex.category === selectedMuscle;
-    const matchesSearch =
-      ex.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ex.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (ex.secondaryMuscles && ex.secondaryMuscles.toLowerCase().includes(searchQuery.toLowerCase()));
-    const isNotCurrent = currentExercise ? ex.id !== currentExercise.id : true;
-    return matchesMuscle && matchesSearch && isNotCurrent;
-  });
+  const allFiltered = useMemo(() => {
+    if (!visible) return [];
+    // When typing a specific query, search across ALL muscles so users aren't trapped by the auto-selected muscle chip
+    const effectiveCategory = debouncedQuery.trim().length >= 2 ? 'All' : selectedMuscle;
+    return filterAndRankExercises(exercises, debouncedQuery, {
+      frequentIds,
+      category: effectiveCategory,
+      excludeId: currentExercise?.id,
+      limit: debouncedQuery.trim() ? SWAP_PAGE_SIZE : undefined,
+    });
+  }, [visible, exercises, debouncedQuery, frequentIds, selectedMuscle, currentExercise?.id]);
+
+  const filteredExercises = useMemo(
+    () => allFiltered.slice(0, visibleLimit),
+    [allFiltered, visibleLimit]
+  );
 
   const muscleCategories: (MuscleGroup | 'All')[] = [
     'All',
@@ -129,7 +158,28 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
             keyExtractor={(item) => item.id}
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
+            initialNumToRender={20}
+            maxToRenderPerBatch={20}
+            windowSize={7}
+            onEndReachedThreshold={0.4}
+            onEndReached={() => {
+              if (visibleLimit < allFiltered.length) {
+                setVisibleLimit((n) => n + SWAP_PAGE_SIZE);
+              }
+            }}
             contentContainerStyle={styles.listContainer}
+            ListFooterComponent={
+              <OnlineSearchFooter
+                query={debouncedQuery}
+                existingExercises={exercises}
+                actionLabel="Swap"
+                onExerciseReady={(ex) => {
+                  setExercises((prev) => [...prev, ex]);
+                  onSelectSwap(ex);
+                  onClose();
+                }}
+              />
+            }
             renderItem={({ item }) => (
               <TouchableOpacity
                 style={styles.exerciseItem}

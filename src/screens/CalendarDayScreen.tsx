@@ -60,13 +60,13 @@ export const CalendarDayScreen: React.FC = () => {
   const initialEditLogId: string | undefined = route.params?.editLogId;
 
   const [logs, setLogs] = useState<WorkoutLog[]>([]);
-  const [exerciseMap, setExerciseMap] = useState<Map<string, Exercise>>(new Map());
+  const [exerciseNameMap, setExerciseNameMap] = useState<Map<string, string>>(new Map());
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [draftGroups, setDraftGroups] = useState<EditableExerciseGroup[]>([]);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<WorkoutLog | null>(null);
 
-  const groupSetsByExercise = (sets: SetLog[], exMap: Map<string, Exercise>) => {
+  const groupSetsByExercise = (sets: SetLog[], nameMap: Map<string, string>) => {
     const groups: { exerciseId: string; exerciseName: string; sets: SetLog[] }[] = [];
     const map = new Map<string, { exerciseId: string; exerciseName: string; sets: SetLog[] }>();
     for (const s of sets) {
@@ -74,7 +74,7 @@ export const CalendarDayScreen: React.FC = () => {
       if (!grp) {
         grp = {
           exerciseId: s.exerciseId,
-          exerciseName: exMap.get(s.exerciseId)?.name || s.exerciseId,
+          exerciseName: nameMap.get(s.exerciseId) || s.exerciseId,
           sets: [],
         };
         map.set(s.exerciseId, grp);
@@ -85,8 +85,8 @@ export const CalendarDayScreen: React.FC = () => {
     return groups;
   };
 
-  const startEditingLog = (log: WorkoutLog, exMap: Map<string, Exercise>) => {
-    const grouped = groupSetsByExercise(log.sets || [], exMap);
+  const startEditingLog = (log: WorkoutLog, nameMap: Map<string, string>) => {
+    const grouped = groupSetsByExercise(log.sets || [], nameMap);
     setDraftGroups(
       grouped.map((g) => ({
         exerciseId: g.exerciseId,
@@ -103,18 +103,17 @@ export const CalendarDayScreen: React.FC = () => {
   };
 
   const load = async (autoEditId?: string) => {
-    const [dayLogs, exercises] = await Promise.all([
+    const [dayLogs, nameMap] = await Promise.all([
       WorkoutLogRepository.getLogsForDate(dateString),
-      ExerciseRepository.getAll(),
+      ExerciseRepository.getNameMap(),
     ]);
-    const exMap = new Map(exercises.map((e) => [e.id, e]));
     setLogs(dayLogs);
-    setExerciseMap(exMap);
+    setExerciseNameMap(nameMap);
 
     if (autoEditId) {
       const target = dayLogs.find((l) => l.id === autoEditId);
       if (target) {
-        startEditingLog(target, exMap);
+        startEditingLog(target, nameMap);
       }
     }
   };
@@ -267,7 +266,7 @@ export const CalendarDayScreen: React.FC = () => {
         ) : (
           logs.map((log) => {
             const isEditing = editingLogId === log.id;
-            const grouped = groupSetsByExercise(log.sets || [], exerciseMap);
+            const grouped = groupSetsByExercise(log.sets || [], exerciseNameMap);
 
             return (
               <View key={log.id} style={{ gap: 12 }}>
@@ -281,7 +280,7 @@ export const CalendarDayScreen: React.FC = () => {
                         <>
                           <TouchableOpacity
                             style={styles.iconActionBtn}
-                            onPress={() => startEditingLog(log, exerciseMap)}
+                            onPress={() => startEditingLog(log, exerciseNameMap)}
                             activeOpacity={0.75}
                           >
                             <Edit3 size={14} color={Colors.primary} />

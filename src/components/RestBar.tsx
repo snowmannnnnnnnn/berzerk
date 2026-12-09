@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal } from 'react-native';
-import { Hand, Timer, Minus, Plus, X, CheckCircle2 } from 'lucide-react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Modal, Platform } from 'react-native';
+import { Play, Timer, Minus, Plus, X, CheckCircle2, ChevronDown } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
 import { Colors } from '../theme/colors';
 import { getNestedRadius } from '../theme/radius';
 import { GlassSurface } from './GlassSurface';
@@ -33,6 +34,13 @@ export const RestBar: React.FC<RestBarProps> = ({
   const isDone = remaining === 0;
   const progressPct =
     isRunning && total > 0 ? Math.min(100, Math.max(0, ((total - (remaining || 0)) / total) * 100)) : 0;
+
+  const handleStartPress = () => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
+    onStart();
+  };
 
   return (
     <>
@@ -72,18 +80,29 @@ export const RestBar: React.FC<RestBarProps> = ({
           </View>
         </GlassSurface>
       ) : (
-        <View style={styles.bar}>
-          <TouchableOpacity style={styles.startArea} onPress={onStart} activeOpacity={0.75}>
-            <Hand size={15} color={Colors.sky} />
-            <Text style={styles.idleText}>Rest between each set</Text>
+        <View style={[styles.bar, styles.barIdle]}>
+          <TouchableOpacity
+            style={styles.startBtn}
+            onPress={handleStartPress}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel={`Start ${formatRestShort(restSeconds)} rest timer`}
+          >
+            <View style={styles.playBadge}>
+              <Play size={11} color={Colors.buttonText} fill={Colors.buttonText} />
+            </View>
+            <Text style={styles.startBtnText}>Start Rest</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.durationPill}
             onPress={() => setPickerVisible(true)}
             activeOpacity={0.75}
+            accessibilityRole="button"
+            accessibilityLabel="Change rest duration"
           >
-            <Timer size={13} color={Colors.primary} />
+            <Timer size={13} color={Colors.textSecondary} />
             <Text style={styles.durationPillText}>{formatRestShort(restSeconds)}</Text>
+            <ChevronDown size={13} color={Colors.textMuted} />
           </TouchableOpacity>
         </View>
       )}
@@ -165,6 +184,39 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     overflow: 'hidden',
   },
+  barIdle: {
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    gap: 8,
+  },
+  startBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Colors.primarySoft,
+    borderWidth: 1,
+    borderColor: Colors.primaryBorder,
+    borderRadius: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+  },
+  playBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingLeft: 1,
+  },
+  startBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: Colors.primary,
+    letterSpacing: 0.2,
+  },
   barRunning: {
     borderColor: Colors.primaryBorder,
     paddingVertical: 0,
@@ -234,8 +286,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.card,
     borderWidth: 1,
     borderColor: Colors.borderLight,
-    borderRadius: 20,
-    paddingVertical: 4,
+    borderRadius: 8,
+    paddingVertical: 7,
     paddingHorizontal: 10,
   },
   durationPillText: {

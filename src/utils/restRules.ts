@@ -67,6 +67,17 @@ export const formatCountdown = (seconds: number): string => {
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 };
 
+export const formatElapsedTime = (seconds: number): string => {
+  const s = Math.max(0, Math.floor(seconds));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  if (hrs > 0) {
+    return `${hrs}:${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  }
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+};
+
 export const estimateRoutineMinutes = (routine: Routine): number => {
   const exercises = routine.exercises || [];
   if (exercises.length === 0) return 30;

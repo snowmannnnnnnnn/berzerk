@@ -3,9 +3,11 @@ node_modules/
 screenshots/
 .expo/
 
-# Personal workout plans
+# Personal workout plans & backups
 plans/
 *.plan.json
+*.berzerk-backup.json
+*.berzerk-history.json
 *.pdf
 *.docx
 

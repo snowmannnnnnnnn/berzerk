@@ -1,20 +1,47 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, Modal } from 'react-native';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  FlatList,
+  TextInput,
+  TouchableOpacity,
+  Modal,
+  ScrollView,
+} from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Search, Plus, Dumbbell, X, ChevronRight, Check } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { Header } from '../components/Header';
-import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
+import { OnlineSearchFooter } from '../components/OnlineSearchFooter';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
+import { filterAndRankExercises } from '../utils/exerciseSearch';
 import { Exercise, MuscleGroup, EquipmentType } from '../types';
+
+const CATALOG_PAGE_SIZE = 40;
+const EQUIPMENT_OPTIONS: EquipmentType[] = [
+  'Barbell',
+  'Dumbbell',
+  'Cable',
+  'Machine',
+  'Smith Machine',
+  'EZ Bar',
+  'Bodyweight',
+  'Kettlebell',
+  'Bands',
+  'Other',
+];
 
 export const CatalogScreen: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const navigation = useNavigation<any>();
   const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [frequentIds, setFrequentIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<MuscleGroup | 'All'>('All');
+  const [visibleLimit, setVisibleLimit] = useState(CATALOG_PAGE_SIZE);
 
   // Custom Exercise Modal
   const [createModalVisible, setCreateModalVisible] = useState(false);
@@ -23,8 +50,12 @@ export const CatalogScreen: React.FC<{ embedded?: boolean }> = ({ embedded = fal
   const [customEquipment, setCustomEquipment] = useState<EquipmentType>('Barbell');
 
   const loadData = async () => {
-    const list = await ExerciseRepository.getAll();
+    const [list, freq] = await Promise.all([
+      ExerciseRepository.getAll(),
+      ExerciseRepository.getFrequentIds(),
+    ]);
     setExercises(list);
+    setFrequentIds(freq);
   };
 
   useFocusEffect(
@@ -33,14 +64,28 @@ export const CatalogScreen: React.FC<{ embedded?: boolean }> = ({ embedded = fal
     }, [])
   );
 
-  const filteredExercises = exercises.filter((ex) => {
-    const matchesCategory = selectedCategory === 'All' || ex.category === selectedCategory;
-    const matchesSearch =
-      ex.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ex.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (ex.secondaryMuscles && ex.secondaryMuscles.toLowerCase().includes(searchQuery.toLowerCase()));
-    return matchesCategory && matchesSearch;
-  });
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+      setVisibleLimit(CATALOG_PAGE_SIZE);
+    }, 80);
+    return () => clearTimeout(id);
+  }, [searchQuery]);
+
+  const allFiltered = useMemo(
+    () =>
+      filterAndRankExercises(exercises, debouncedQuery, {
+        frequentIds,
+        category: selectedCategory,
+        limit: debouncedQuery.trim() ? CATALOG_PAGE_SIZE : undefined,
+      }),
+    [exercises, debouncedQuery, frequentIds, selectedCategory]
+  );
+
+  const filteredExercises = useMemo(
+    () => allFiltered.slice(0, visibleLimit),
+    [allFiltered, visibleLimit]
+  );
 
   const handleCreateCustom = async () => {
     if (!customName.trim()) return;
@@ -64,6 +109,7 @@ export const CatalogScreen: React.FC<{ embedded?: boolean }> = ({ embedded = fal
     'Hamstrings',
     'Biceps',
     'Triceps',
+    'Forearms',
     'Abs',
     'Glutes',
     'Calves',
@@ -129,7 +175,27 @@ export const CatalogScreen: React.FC<{ embedded?: boolean }> = ({ embedded = fal
         keyExtractor={(item) => item.id}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
+        initialNumToRender={20}
+        maxToRenderPerBatch={20}
+        windowSize={7}
+        onEndReachedThreshold={0.4}
+        onEndReached={() => {
+          if (visibleLimit < allFiltered.length) {
+            setVisibleLimit((n) => n + CATALOG_PAGE_SIZE);
+          }
+        }}
         contentContainerStyle={styles.listContent}
+        ListFooterComponent={
+          <OnlineSearchFooter
+            query={debouncedQuery}
+            existingExercises={exercises}
+            actionLabel="Import"
+            onExerciseReady={(ex) => {
+              setExercises((prev) => [ex, ...prev]);
+              navigation.navigate('ExerciseDetail', { exerciseId: ex.id });
+            }}
+          />
+        }
         ListEmptyComponent={
           <View style={styles.emptyBox}>
             <Dumbbell size={30} color={Colors.textMuted} />
@@ -185,6 +251,52 @@ export const CatalogScreen: React.FC<{ embedded?: boolean }> = ({ embedded = fal
               value={customName}
               onChangeText={setCustomName}
             />
+
+            <Text style={[styles.fieldLabel, { marginTop: 14 }]}>MUSCLE GROUP</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingBottom: 4 }}
+            >
+              {categories
+                .filter((c): c is MuscleGroup => c !== 'All')
+                .map((cat) => {
+                  const active = customCategory === cat;
+                  return (
+                    <TouchableOpacity
+                      key={cat}
+                      style={[styles.categoryChip, active && styles.categoryChipActive]}
+                      onPress={() => setCustomCategory(cat)}
+                    >
+                      <Text style={[styles.categoryText, active && styles.categoryTextActive]}>
+                        {cat}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+            </ScrollView>
+
+            <Text style={[styles.fieldLabel, { marginTop: 14 }]}>EQUIPMENT</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingBottom: 4 }}
+            >
+              {EQUIPMENT_OPTIONS.map((eq) => {
+                const active = customEquipment === eq;
+                return (
+                  <TouchableOpacity
+                    key={eq}
+                    style={[styles.categoryChip, active && styles.categoryChipActive]}
+                    onPress={() => setCustomEquipment(eq)}
+                  >
+                    <Text style={[styles.categoryText, active && styles.categoryTextActive]}>
+                      {eq}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
 
             <Button
               title="SAVE EXERCISE"

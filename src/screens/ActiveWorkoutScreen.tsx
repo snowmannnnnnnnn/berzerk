@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -12,12 +12,12 @@ import {
   Platform,
   useWindowDimensions,
   Keyboard,
+  AppState,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Plus,
-  Trash2,
   Timer,
   Disc,
   RefreshCw,
@@ -26,6 +26,7 @@ import {
   ChevronLeft,
   ClipboardPaste,
   Check,
+  Undo2,
 } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { getNestedRadius } from '../theme/radius';
@@ -39,13 +40,31 @@ import { RestBar } from '../components/RestBar';
 import { RestTimerModal } from '../components/RestTimerModal';
 import { PlateCalculatorModal } from '../components/PlateCalculatorModal';
 import { SwapExerciseModal } from '../components/SwapExerciseModal';
+import { SwipeableSetRow } from '../components/SwipeableSetRow';
+import { OnlineSearchFooter } from '../components/OnlineSearchFooter';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
 import { ExercisePRHit, PRRepository } from '../database/repositories/prRepository';
 import { CycleRepository } from '../database/repositories/cycleRepository';
 import { calculate1RM, calculateSetVolume, formatVolume } from '../utils/prCalculator';
-import { formatCountdown, getMinWorkingReps, resolveRestSeconds } from '../utils/restRules';
+import {
+  formatCountdown,
+  formatElapsedTime,
+  getMinWorkingReps,
+  resolveRestSeconds,
+} from '../utils/restRules';
+import {
+  ActiveWorkoutDraft,
+  clearActiveWorkoutDraft,
+  loadActiveWorkoutDraft,
+  saveActiveWorkoutDraft,
+} from '../utils/activeWorkoutDraft';
+import {
+  cancelRestEndNotification,
+  scheduleRestEndNotification,
+} from '../utils/notifications';
+import { filterAndRankExercises } from '../utils/exerciseSearch';
 import { syncBerzerkWidgets } from '../widgets/syncWidgets';
 import { DeloadWindow, Exercise, RestRules, SetLog } from '../types';
 import { WorkoutSummaryData, WorkoutSummaryExercise } from './WorkoutSummaryScreen';
@@ -78,31 +97,54 @@ interface ActiveRestState {
   total: number;
 }
 
+interface PendingSetUndo {
+  exIndex: number;
+  setIndex: number;
+  exerciseId: string;
+  exerciseName: string;
+  removedSet: ActiveSetItem;
+}
+
+const PICKER_PAGE_SIZE = 40;
+
 export const ActiveWorkoutScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
 
-  const routineId: string | undefined = route.params?.routineId;
-  const workoutLogId: string | undefined = route.params?.workoutLogId;
+  const routeRoutineId: string | undefined = route.params?.routineId;
+  const routeWorkoutLogId: string | undefined = route.params?.workoutLogId;
+  const routeResumeDraft: boolean = Boolean(route.params?.resumeDraft);
 
+  const [activeRoutineId, setActiveRoutineId] = useState<string | undefined>(routeRoutineId);
+  const [activeWorkoutLogId, setActiveWorkoutLogId] = useState<string | undefined>(routeWorkoutLogId);
   const [workoutName, setWorkoutName] = useState('Freestyle Lift');
   const [activeExercises, setActiveExercises] = useState<ActiveExerciseItem[]>([]);
-  const [startTime] = useState<string>(new Date().toISOString());
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [startedAtMs, setStartedAtMs] = useState<number>(() => Date.now());
+  const [startTime, setStartTime] = useState<string>(() => new Date().toISOString());
   const [restRules, setRestRules] = useState<RestRules | undefined>(undefined);
   const [activeDeload, setActiveDeload] = useState<DeloadWindow | null>(null);
   const [hasSessionEdits, setHasSessionEdits] = useState(false);
   const [pastedExerciseIndex, setPastedExerciseIndex] = useState<number | null>(null);
 
-  // Shared Rest Countdown (only starts on manual tap)
+  // Wall-clock heartbeat & Shared Rest Countdown (only starts on manual tap)
   const [activeRest, setActiveRest] = useState<ActiveRestState | null>(null);
-  const [nowMs, setNowMs] = useState(Date.now());
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const vibratedForEndsAtRef = useRef<number | null>(null);
   const [restModalVisible, setRestModalVisible] = useState(false);
 
-  // Tools & Modals
+  // Draft lifecycle & confirmation modals
+  const draftHydratedRef = useRef(false);
+  const finishedOrDiscardedRef = useRef(false);
+  const [leaveModalVisible, setLeaveModalVisible] = useState(false);
+  const [draftConflict, setDraftConflict] = useState<ActiveWorkoutDraft | null>(null);
+
+  // Swipe-to-delete Undo Toast
+  const [pendingUndo, setPendingUndo] = useState<PendingSetUndo | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Tools & Modals (lazy-loaded exercise catalog for battery efficiency)
   const [plateCalcVisible, setPlateCalcVisible] = useState(false);
   const [targetPlateWeight] = useState(100);
   const [swapModalVisible, setSwapModalVisible] = useState(false);
@@ -110,50 +152,165 @@ export const ActiveWorkoutScreen: React.FC = () => {
   const [notesModalData, setNotesModalData] = useState<{ title: string; notes: string } | null>(null);
   const [addExModalVisible, setAddExModalVisible] = useState(false);
   const [exSearch, setExSearch] = useState('');
+  const [debouncedExSearch, setDebouncedExSearch] = useState('');
   const [allExercises, setAllExercises] = useState<Exercise[]>([]);
+  const [frequentExIds, setFrequentExIds] = useState<Set<string>>(new Set());
+  const [pickerLimit, setPickerLimit] = useState(PICKER_PAGE_SIZE);
 
   // Finish & Alerts
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadInitialData();
-  }, [routineId, workoutLogId]);
+  // Keep latest draft snapshot in a ref so AppState background listener can flush immediately
+  const latestDraftRef = useRef<ActiveWorkoutDraft | null>(null);
+  latestDraftRef.current = {
+    version: 1,
+    startedAtMs,
+    startTimeIso: startTime,
+    routineId: activeRoutineId,
+    workoutLogId: activeWorkoutLogId,
+    workoutName,
+    activeExercises,
+    activeRest,
+    hasSessionEdits,
+    updatedAt: Date.now(),
+  };
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setElapsedSeconds((sec) => sec + 1);
-    }, 1000);
-    return () => clearInterval(timer);
+  const clearPendingUndo = useCallback(() => {
+    if (undoTimerRef.current) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setPendingUndo(null);
   }, []);
 
   useEffect(() => {
-    if (!activeRest) return;
-    setNowMs(Date.now());
+    return () => {
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    loadInitialData(false);
+  }, [routeRoutineId, routeWorkoutLogId, routeResumeDraft]);
+
+  // Wall-clock heartbeat: 500ms only when rest timer is running, 1000ms otherwise
+  useEffect(() => {
+    const intervalMs = activeRest ? 500 : 1000;
     const id = setInterval(() => {
       const current = Date.now();
       setNowMs(current);
-      if (current >= activeRest.endsAt && vibratedForEndsAtRef.current !== activeRest.endsAt) {
+      if (activeRest && current >= activeRest.endsAt && vibratedForEndsAtRef.current !== activeRest.endsAt) {
         vibratedForEndsAtRef.current = activeRest.endsAt;
+        cancelRestEndNotification().catch(() => {});
         if (Platform.OS !== 'web') {
           Vibration.vibrate([0, 450, 180, 450]);
         }
       }
-    }, 500);
+    }, intervalMs);
     return () => clearInterval(id);
   }, [activeRest]);
 
-  const loadInitialData = async () => {
-    const [all, rules, deload] = await Promise.all([
-      ExerciseRepository.getAll(),
-      CycleRepository.getRestRules(),
-      CycleRepository.getActiveDeload(),
-    ]);
-    setAllExercises(all);
-    setRestRules(rules);
-    setActiveDeload(deload);
+  // Foreground sync + background draft flush via AppState
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        const current = Date.now();
+        setNowMs(current);
+      } else if (
+        (nextState === 'background' || nextState === 'inactive') &&
+        draftHydratedRef.current &&
+        !finishedOrDiscardedRef.current &&
+        latestDraftRef.current
+      ) {
+        saveActiveWorkoutDraft({
+          ...latestDraftRef.current,
+          updatedAt: Date.now(),
+        });
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
-    if (routineId) {
-      const routine = await RoutineRepository.getById(routineId);
+  // Debounced auto-save of in-progress workout draft
+  useEffect(() => {
+    if (!draftHydratedRef.current || finishedOrDiscardedRef.current) return;
+    if (activeExercises.length === 0 && !activeRoutineId && !activeWorkoutLogId) return;
+
+    const timer = setTimeout(() => {
+      if (latestDraftRef.current && !finishedOrDiscardedRef.current) {
+        saveActiveWorkoutDraft({
+          ...latestDraftRef.current,
+          updatedAt: Date.now(),
+        });
+      }
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [activeExercises, activeRest, workoutName, hasSessionEdits, activeRoutineId, activeWorkoutLogId]);
+
+  // Lazily load exercise catalog only when the Add Exercise modal is opened
+  useEffect(() => {
+    if (!addExModalVisible) return;
+    setPickerLimit(PICKER_PAGE_SIZE);
+    let cancelled = false;
+    Promise.all([ExerciseRepository.getAll(), ExerciseRepository.getFrequentIds()]).then(
+      ([list, freq]) => {
+        if (!cancelled) {
+          setAllExercises(list);
+          setFrequentExIds(freq);
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [addExModalVisible]);
+
+  // Light 80ms debounce for search typing
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setDebouncedExSearch(exSearch);
+      setPickerLimit(PICKER_PAGE_SIZE);
+    }, 80);
+    return () => clearTimeout(id);
+  }, [exSearch]);
+
+  const hydrateFromDraft = (draft: ActiveWorkoutDraft) => {
+    setActiveRoutineId(draft.routineId);
+    setActiveWorkoutLogId(draft.workoutLogId);
+    setWorkoutName(draft.workoutName);
+    setStartedAtMs(draft.startedAtMs);
+    setStartTime(draft.startTimeIso);
+    setActiveExercises(draft.activeExercises);
+    setHasSessionEdits(Boolean(draft.hasSessionEdits));
+    // Drop expired rest timer from restored draft to avoid stale buzz
+    if (draft.activeRest && draft.activeRest.endsAt > Date.now()) {
+      setActiveRest(draft.activeRest);
+    } else {
+      setActiveRest(null);
+    }
+    setNowMs(Date.now());
+    draftHydratedRef.current = true;
+  };
+
+  const loadFreshWorkout = async (
+    targetRoutineId: string | undefined,
+    targetLogId: string | undefined,
+    rules: RestRules | undefined,
+    deload: DeloadWindow | null
+  ) => {
+    const now = Date.now();
+    setActiveRoutineId(targetRoutineId);
+    setActiveWorkoutLogId(targetLogId);
+    setStartedAtMs(now);
+    setStartTime(new Date(now).toISOString());
+    setNowMs(now);
+    setActiveRest(null);
+    setHasSessionEdits(false);
+    clearPendingUndo();
+
+    if (targetRoutineId) {
+      const routine = await RoutineRepository.getById(targetRoutineId);
       if (routine) {
         setWorkoutName(routine.name);
 
@@ -191,7 +348,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
             const label = s.repsMin === s.repsMax ? String(s.repsMin) : `${s.repsMin}-${s.repsMax}`;
 
             return {
-              id: `temp_${re.exercise!.id}_${idx + 1}_${Date.now()}`,
+              id: `temp_${re.exercise!.id}_${idx + 1}_${now}_${idx}`,
               setNumber: idx + 1,
               weight: '',
               reps: '',
@@ -223,13 +380,17 @@ export const ActiveWorkoutScreen: React.FC = () => {
           });
         }
         setActiveExercises(loadedItems);
+        draftHydratedRef.current = true;
         return;
       }
     }
 
     // Repeating a past freestyle log ("Do this workout today")
-    if (workoutLogId) {
-      const log = await WorkoutLogRepository.getById(workoutLogId);
+    if (targetLogId) {
+      const [log, all] = await Promise.all([
+        WorkoutLogRepository.getById(targetLogId),
+        ExerciseRepository.getAll(),
+      ]);
       if (log) {
         setWorkoutName(log.name);
         const exMap = new Map(all.map((e) => [e.id, e]));
@@ -255,7 +416,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
             exercise: g.exercise,
             restSeconds: rest,
             sets: g.logSets.map((ls, idx) => ({
-              id: `temp_${g.exercise.id}_${idx + 1}_${Date.now()}`,
+              id: `temp_${g.exercise.id}_${idx + 1}_${now}_${idx}`,
               setNumber: idx + 1,
               weight: '',
               reps: '',
@@ -271,19 +432,92 @@ export const ActiveWorkoutScreen: React.FC = () => {
         setActiveExercises(loadedItems);
       }
     }
+    draftHydratedRef.current = true;
+  };
+
+  const loadInitialData = async (forceFresh: boolean) => {
+    draftHydratedRef.current = false;
+    finishedOrDiscardedRef.current = false;
+
+    const [rules, deload, existingDraft] = await Promise.all([
+      CycleRepository.getRestRules(),
+      CycleRepository.getActiveDeload(),
+      forceFresh ? Promise.resolve(null) : loadActiveWorkoutDraft(),
+    ]);
+    setRestRules(rules);
+    setActiveDeload(deload);
+
+    if (!forceFresh && existingDraft) {
+      if (routeResumeDraft) {
+        hydrateFromDraft(existingDraft);
+        return;
+      }
+
+      const matchesSameSession =
+        (routeRoutineId && existingDraft.routineId === routeRoutineId) ||
+        (routeWorkoutLogId && existingDraft.workoutLogId === routeWorkoutLogId) ||
+        (!routeRoutineId && !routeWorkoutLogId && !existingDraft.routineId && !existingDraft.workoutLogId);
+
+      if (matchesSameSession) {
+        hydrateFromDraft(existingDraft);
+        return;
+      }
+
+      // A different workout draft is already active — prompt user before overwriting
+      setDraftConflict(existingDraft);
+      return;
+    }
+
+    await loadFreshWorkout(routeRoutineId, routeWorkoutLogId, rules, deload);
+  };
+
+  const handleResolveConflictResume = () => {
+    if (!draftConflict) return;
+    const draft = draftConflict;
+    setDraftConflict(null);
+    hydrateFromDraft(draft);
+  };
+
+  const handleResolveConflictStartNew = async () => {
+    setDraftConflict(null);
+    await clearActiveWorkoutDraft();
+    await cancelRestEndNotification();
+    await loadFreshWorkout(routeRoutineId, routeWorkoutLogId, restRules, activeDeload);
+  };
+
+  const handleKeepRunningAndExit = async () => {
+    setLeaveModalVisible(false);
+    if (latestDraftRef.current) {
+      await saveActiveWorkoutDraft({
+        ...latestDraftRef.current,
+        updatedAt: Date.now(),
+      });
+    }
+    navigation.goBack();
+  };
+
+  const handleDiscardAndExit = async () => {
+    finishedOrDiscardedRef.current = true;
+    setLeaveModalVisible(false);
+    clearPendingUndo();
+    await clearActiveWorkoutDraft();
+    await cancelRestEndNotification();
+    navigation.goBack();
   };
 
   // Shared rest timer helpers
   const startRest = (exIndex: number, secondsOverride?: number) => {
     const duration = secondsOverride ?? activeExercises[exIndex]?.restSeconds ?? 90;
     const now = Date.now();
+    const endsAt = now + duration * 1000;
     vibratedForEndsAtRef.current = null;
     setNowMs(now);
     setActiveRest({
       exIndex,
-      endsAt: now + duration * 1000,
+      endsAt,
       total: duration,
     });
+    scheduleRestEndNotification(endsAt, activeExercises[exIndex]?.exercise.name).catch(() => {});
   };
 
   const adjustRest = (deltaSec: number) => {
@@ -291,18 +525,24 @@ export const ActiveWorkoutScreen: React.FC = () => {
     const now = Date.now();
     const currentRem = Math.max(0, Math.ceil((activeRest.endsAt - now) / 1000));
     const nextRem = Math.max(5, currentRem + deltaSec);
+    const nextEndsAt = now + nextRem * 1000;
     vibratedForEndsAtRef.current = null;
     setNowMs(now);
     setActiveRest({
       ...activeRest,
-      endsAt: now + nextRem * 1000,
+      endsAt: nextEndsAt,
       total: Math.max(activeRest.total, nextRem),
     });
+    scheduleRestEndNotification(
+      nextEndsAt,
+      activeExercises[activeRest.exIndex]?.exercise.name
+    ).catch(() => {});
   };
 
   const stopRest = () => {
     vibratedForEndsAtRef.current = null;
     setActiveRest(null);
+    cancelRestEndNotification().catch(() => {});
   };
 
   const getRemainingForExercise = (exIndex: number): number | null => {
@@ -357,8 +597,9 @@ export const ActiveWorkoutScreen: React.FC = () => {
   };
 
   const handleAddSet = (exIndex: number) => {
+    clearPendingUndo();
     const updated = [...activeExercises];
-    const currentSets = updated[exIndex].sets;
+    const currentSets = [...updated[exIndex].sets];
     const lastSet = currentSets[currentSets.length - 1];
 
     currentSets.push({
@@ -371,23 +612,60 @@ export const ActiveWorkoutScreen: React.FC = () => {
       targetRepsLabel: lastSet ? lastSet.targetRepsLabel : '8-12',
       rpe: '8',
     });
+    updated[exIndex] = { ...updated[exIndex], sets: currentSets };
     setActiveExercises(updated);
     setHasSessionEdits(true);
   };
 
   const handleRemoveSet = (exIndex: number, setIndex: number) => {
+    const targetEx = activeExercises[exIndex];
+    if (!targetEx || targetEx.sets.length <= 1) return;
+    const removedSet = targetEx.sets[setIndex];
+    if (!removedSet) return;
+
     const updated = [...activeExercises];
-    if (updated[exIndex].sets.length <= 1) return;
-    updated[exIndex].sets = updated[exIndex].sets.filter((_, i) => i !== setIndex);
-    updated[exIndex].sets.forEach((s, idx) => {
-      s.setNumber = idx + 1;
-    });
+    const remainingSets = targetEx.sets
+      .filter((_, i) => i !== setIndex)
+      .map((s, idx) => ({ ...s, setNumber: idx + 1 }));
+    updated[exIndex] = { ...targetEx, sets: remainingSets };
     setActiveExercises(updated);
     setHasSessionEdits(true);
+
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    setPendingUndo({
+      exIndex,
+      setIndex,
+      exerciseId: targetEx.exercise.id,
+      exerciseName: targetEx.exercise.name,
+      removedSet: { ...removedSet },
+    });
+    undoTimerRef.current = setTimeout(() => {
+      setPendingUndo(null);
+      undoTimerRef.current = null;
+    }, 5000);
+  };
+
+  const handleUndoRemoveSet = () => {
+    if (!pendingUndo) return;
+    const { exIndex, setIndex, exerciseId, removedSet } = pendingUndo;
+    clearPendingUndo();
+
+    setActiveExercises((prev) => {
+      const targetEx = prev[exIndex];
+      if (!targetEx || targetEx.exercise.id !== exerciseId) return prev;
+      const nextSets = [...targetEx.sets];
+      const clampedIdx = Math.max(0, Math.min(setIndex, nextSets.length));
+      nextSets.splice(clampedIdx, 0, removedSet);
+      const renumbered = nextSets.map((s, idx) => ({ ...s, setNumber: idx + 1 }));
+      const next = [...prev];
+      next[exIndex] = { ...targetEx, sets: renumbered };
+      return next;
+    });
   };
 
   const handleSwapExercise = async (newExercise: Exercise) => {
     if (swapTargetIndex === null) return;
+    clearPendingUndo();
     const prevSets = await WorkoutLogRepository.getPreviousSetsForExercise(newExercise.id);
     const updated = [...activeExercises];
     const target = updated[swapTargetIndex];
@@ -450,10 +728,11 @@ export const ActiveWorkoutScreen: React.FC = () => {
 
   const handleFinishWorkout = async () => {
     setErrorBanner(null);
+    clearPendingUndo();
     Keyboard.dismiss();
 
-    const prevRoutineLog = routineId
-      ? await WorkoutLogRepository.getLastLogForRoutine(routineId)
+    const prevRoutineLog = activeRoutineId
+      ? await WorkoutLogRepository.getLastLogForRoutine(activeRoutineId)
       : null;
 
     const prevExStats = new Map<string, { volume: number; best1RM: number }>();
@@ -590,11 +869,13 @@ export const ActiveWorkoutScreen: React.FC = () => {
       return;
     }
 
-    const durationMinutes = Math.max(1, Math.round(elapsedSeconds / 60));
+    const durationMinutes = Math.max(1, Math.round((Date.now() - startedAtMs) / 60000));
     const now = new Date().toISOString();
 
+    finishedOrDiscardedRef.current = true;
+
     await WorkoutLogRepository.save({
-      routineId,
+      routineId: activeRoutineId,
       name: workoutName,
       startTime,
       endTime: now,
@@ -607,11 +888,20 @@ export const ActiveWorkoutScreen: React.FC = () => {
       sets: loggedSets,
     });
 
-    if (routineId) {
-      await CycleRepository.advanceIfNextUp(routineId);
+    if (activeRoutineId) {
+      await CycleRepository.advanceIfNextUp(activeRoutineId);
     }
-    syncBerzerkWidgets().catch(() => {});
+    await clearActiveWorkoutDraft();
     stopRest();
+    syncBerzerkWidgets().catch(() => {});
+
+    // Silent rolling local auto-snapshot (last 7 workouts) — non-blocking
+    try {
+      const backupMod = require('../backup/backupService') as typeof import('../backup/backupService');
+      backupMod.saveLocalAutoSnapshot('auto').catch(() => {});
+    } catch {
+      // non-fatal
+    }
 
     const prevSessionVolume =
       prevRoutineLog && prevRoutineLog.totalVolume > 0
@@ -651,7 +941,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
 
     navigation.replace('WorkoutSummary', {
       summary,
-      routineId,
+      routineId: activeRoutineId,
       hasSessionEdits,
       editedExercises,
     });
@@ -665,11 +955,20 @@ export const ActiveWorkoutScreen: React.FC = () => {
     return exItem.model ? `${repsStr} · ${exItem.model}` : repsStr;
   };
 
-  const filteredAddExercises = allExercises.filter(
-    (e) =>
-      e.name.toLowerCase().includes(exSearch.toLowerCase()) ||
-      e.category.toLowerCase().includes(exSearch.toLowerCase())
+  const allFilteredAddExercises = useMemo(() => {
+    if (!addExModalVisible) return [];
+    return filterAndRankExercises(allExercises, debouncedExSearch, {
+      frequentIds: frequentExIds,
+      limit: debouncedExSearch.trim() ? PICKER_PAGE_SIZE : undefined,
+    });
+  }, [addExModalVisible, allExercises, debouncedExSearch, frequentExIds]);
+
+  const filteredAddExercises = useMemo(
+    () => allFilteredAddExercises.slice(0, pickerLimit),
+    [allFilteredAddExercises, pickerLimit]
   );
+
+  const elapsedSeconds = Math.max(0, Math.floor((nowMs - startedAtMs) / 1000));
 
   const liveSessionVolume = useMemo(() => {
     let total = 0;
@@ -701,7 +1000,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
         style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}
       >
         <View style={styles.topBarLeft}>
-          <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.8}>
+          <TouchableOpacity onPress={() => setLeaveModalVisible(true)} activeOpacity={0.8}>
             <GlassSurface interactive borderRadius={12} style={styles.backIconBtn}>
               <ChevronLeft size={20} color={Colors.text} />
             </GlassSurface>
@@ -714,7 +1013,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
               {activeDeload ? <Badge label="DELOAD" variant="warning" size="sm" /> : null}
             </View>
             <View style={styles.topMetaRow}>
-              <Text style={styles.elapsedTimerText}>⏱ {formatCountdown(elapsedSeconds)}</Text>
+              <Text style={styles.elapsedTimerText}>⏱ {formatElapsedTime(elapsedSeconds)}</Text>
               <View style={styles.liveVolPill}>
                 <Text style={styles.liveVolText}>Vol {formatVolume(liveSessionVolume)}</Text>
               </View>
@@ -885,44 +1184,50 @@ export const ActiveWorkoutScreen: React.FC = () => {
                 <Text style={[styles.colHeader, styles.colKg]}>KG</Text>
               </View>
 
-              {/* Spacious Working Set Rows */}
+              {/* Spacious Working Set Rows (Swipe left to delete) */}
               <View style={styles.setsContainer}>
                 {exItem.sets.map((set, setIdx) => (
-                  <View key={set.id} style={styles.setRow}>
-                    <Text style={styles.setNumText}>{set.setNumber}</Text>
+                  <SwipeableSetRow
+                    key={set.id}
+                    canDelete={exItem.sets.length > 1}
+                    onDelete={() => handleRemoveSet(exIdx, setIdx)}
+                  >
+                    <View style={styles.setRow}>
+                      <Text style={styles.setNumText}>{set.setNumber}</Text>
 
-                    <Text style={styles.prevText}>
-                      {set.previousReps
-                        ? `${set.previousReps} × ${set.previousWeight ?? 0} kg`
-                        : '—'}
-                    </Text>
+                      <Text style={styles.prevText}>
+                        {set.previousReps
+                          ? `${set.previousReps} × ${set.previousWeight ?? 0} kg`
+                          : '—'}
+                      </Text>
 
-                    <TextInput
-                      style={[styles.numericInput, { borderRadius: innerCardRadius }]}
-                      keyboardType="number-pad"
-                      placeholder={set.targetRepsLabel}
-                      placeholderTextColor={Colors.textMuted}
-                      value={set.reps}
-                      onChangeText={(val) => {
-                        const updated = [...activeExercises];
-                        updated[exIdx].sets[setIdx].reps = val;
-                        setActiveExercises(updated);
-                      }}
-                    />
+                      <TextInput
+                        style={[styles.numericInput, { borderRadius: innerCardRadius }]}
+                        keyboardType="number-pad"
+                        placeholder={set.targetRepsLabel}
+                        placeholderTextColor={Colors.textMuted}
+                        value={set.reps}
+                        onChangeText={(val) => {
+                          const updated = [...activeExercises];
+                          updated[exIdx].sets[setIdx].reps = val;
+                          setActiveExercises(updated);
+                        }}
+                      />
 
-                    <TextInput
-                      style={[styles.numericInput, { borderRadius: innerCardRadius }]}
-                      keyboardType="decimal-pad"
-                      placeholder="0"
-                      placeholderTextColor={Colors.textMuted}
-                      value={set.weight}
-                      onChangeText={(val) => {
-                        const updated = [...activeExercises];
-                        updated[exIdx].sets[setIdx].weight = val;
-                        setActiveExercises(updated);
-                      }}
-                    />
-                  </View>
+                      <TextInput
+                        style={[styles.numericInput, { borderRadius: innerCardRadius }]}
+                        keyboardType="decimal-pad"
+                        placeholder="0"
+                        placeholderTextColor={Colors.textMuted}
+                        value={set.weight}
+                        onChangeText={(val) => {
+                          const updated = [...activeExercises];
+                          updated[exIdx].sets[setIdx].weight = val;
+                          setActiveExercises(updated);
+                        }}
+                      />
+                    </View>
+                  </SwipeableSetRow>
                 ))}
               </View>
 
@@ -933,13 +1238,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
                   <Text style={styles.addSetText}>Add new set</Text>
                 </TouchableOpacity>
                 {exItem.sets.length > 1 ? (
-                  <TouchableOpacity
-                    style={[styles.removeSetBtn, { borderRadius: getNestedRadius(22, 1, 18, 9) }]}
-                    onPress={() => handleRemoveSet(exIdx, exItem.sets.length - 1)}
-                  >
-                    <Trash2 size={14} color={Colors.danger} />
-                    <Text style={styles.removeSetText}>Remove last</Text>
-                  </TouchableOpacity>
+                  <Text style={styles.swipeDeleteHint}>Swipe set left to remove</Text>
                 ) : null}
               </View>
             </Card>
@@ -1045,11 +1344,20 @@ export const ActiveWorkoutScreen: React.FC = () => {
               keyExtractor={(item) => item.id}
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
+              initialNumToRender={20}
+              maxToRenderPerBatch={20}
+              windowSize={7}
+              onEndReachedThreshold={0.4}
+              onEndReached={() => {
+                if (pickerLimit < allFilteredAddExercises.length) {
+                  setPickerLimit((n) => n + PICKER_PAGE_SIZE);
+                }
+              }}
               contentContainerStyle={{ gap: 8, paddingBottom: 30 }}
               ListEmptyComponent={
                 <View style={styles.emptySearchBox}>
                   <Text style={styles.emptySearchText}>
-                    No exercises found{exSearch ? ` for "${exSearch}"` : ''}.
+                    No local exercises found{exSearch ? ` for "${exSearch}"` : ''}.
                   </Text>
                   {exSearch ? (
                     <TouchableOpacity
@@ -1060,6 +1368,17 @@ export const ActiveWorkoutScreen: React.FC = () => {
                     </TouchableOpacity>
                   ) : null}
                 </View>
+              }
+              ListFooterComponent={
+                <OnlineSearchFooter
+                  query={debouncedExSearch}
+                  existingExercises={allExercises}
+                  actionLabel="Add"
+                  onExerciseReady={(ex) => {
+                    setAllExercises((prev) => [...prev, ex]);
+                    handleAddExerciseToWorkout(ex);
+                  }}
+                />
               }
               renderItem={({ item }) => (
                 <TouchableOpacity
@@ -1079,6 +1398,126 @@ export const ActiveWorkoutScreen: React.FC = () => {
           </GlassSurface>
         </View>
       </Modal>
+
+      {/* Leave Workout Confirmation Modal */}
+      <Modal
+        visible={leaveModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLeaveModalVisible(false)}
+      >
+        <View style={styles.centerOverlay}>
+          <GlassSurface borderRadius={22} blurIntensity={65} style={styles.leaveCard}>
+            <Text style={styles.modalTitle}>Leave Workout?</Text>
+            <Text style={styles.leaveBody}>
+              Keep your workout running in the background (sets &amp; timer stay saved on Home) or
+              discard this session.
+            </Text>
+            <View style={{ gap: 8 }}>
+              <Button
+                title="Keep Running (Go Home)"
+                variant="primary"
+                size="md"
+                onPress={handleKeepRunningAndExit}
+              />
+              <Button
+                title="Discard Workout"
+                variant="danger"
+                size="md"
+                onPress={handleDiscardAndExit}
+              />
+              <Button
+                title="Cancel"
+                variant="secondary"
+                size="sm"
+                onPress={() => setLeaveModalVisible(false)}
+              />
+            </View>
+          </GlassSurface>
+        </View>
+      </Modal>
+
+      {/* Active Draft Conflict Modal */}
+      <Modal
+        visible={draftConflict !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => navigation.goBack()}
+      >
+        <View style={styles.centerOverlay}>
+          <GlassSurface borderRadius={22} blurIntensity={65} style={styles.leaveCard}>
+            <Text style={styles.modalTitle}>Workout Already Running</Text>
+            <Text style={styles.leaveBody}>
+              You have an unfinished session for{' '}
+              <Text style={{ color: Colors.text, fontWeight: '800' }}>
+                {draftConflict?.workoutName}
+              </Text>{' '}
+              (⏱{' '}
+              {draftConflict
+                ? formatElapsedTime(
+                    Math.max(0, Math.floor((nowMs - draftConflict.startedAtMs) / 1000))
+                  )
+                : '0:00'}
+              ). Resume it or replace it with this workout?
+            </Text>
+            <View style={{ gap: 8 }}>
+              <Button
+                title={`Resume ${draftConflict?.workoutName || 'Current'}`}
+                variant="primary"
+                size="md"
+                onPress={handleResolveConflictResume}
+              />
+              <Button
+                title="Start New & Discard Old"
+                variant="danger"
+                size="md"
+                onPress={handleResolveConflictStartNew}
+              />
+            </View>
+          </GlassSurface>
+        </View>
+      </Modal>
+
+      {/* Floating 5-Second Undo Toast */}
+      {pendingUndo ? (
+        <View
+          pointerEvents="box-none"
+          style={[
+            styles.undoToastAnchor,
+            {
+              bottom:
+                keyboardHeight > 0
+                  ? keyboardHeight + 58
+                  : Math.max(24, insets.bottom + 16),
+            },
+          ]}
+        >
+          <GlassSurface borderRadius={16} blurIntensity={70} style={styles.undoToastCard}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.undoToastTitle} numberOfLines={1}>
+                Removed Set {pendingUndo.removedSet.setNumber}
+              </Text>
+              <Text style={styles.undoToastSub} numberOfLines={1}>
+                {pendingUndo.exerciseName}
+                {pendingUndo.removedSet.reps
+                  ? ` · ${pendingUndo.removedSet.reps} × ${pendingUndo.removedSet.weight || 0} kg`
+                  : ''}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.undoToastBtn}
+              onPress={handleUndoRemoveSet}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Undo remove set"
+            >
+              <Undo2 size={14} color={Colors.buttonText} />
+              <Text style={styles.undoToastBtnText}>UNDO</Text>
+            </TouchableOpacity>
+          </GlassSurface>
+        </View>
+      ) : null}
+
       <KeyboardDoneBar label="Set weight / reps" />
     </View>
   );
@@ -1364,20 +1803,63 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: Colors.primary,
   },
-  removeSetBtn: {
+  swipeDeleteHint: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textMuted,
+  },
+  leaveCard: {
+    width: '100%',
+    maxWidth: 380,
+    padding: 20,
+    gap: 14,
+  },
+  leaveBody: {
+    fontSize: 13,
+    lineHeight: 20,
+    color: Colors.textSecondary,
+  },
+  undoToastAnchor: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    zIndex: 40,
+  },
+  undoToastCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: Colors.primaryBorder,
+  },
+  undoToastTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  undoToastSub: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  undoToastBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 69, 58, 0.35)',
-    backgroundColor: 'rgba(255, 69, 58, 0.10)',
+    backgroundColor: Colors.primary,
+    borderRadius: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
   },
-  removeSetText: {
+  undoToastBtnText: {
     fontSize: 12,
-    fontWeight: '800',
-    color: Colors.danger,
+    fontWeight: '900',
+    color: Colors.buttonText,
+    letterSpacing: 0.4,
   },
   centerOverlay: {
     flex: 1,

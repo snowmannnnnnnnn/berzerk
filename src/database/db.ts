@@ -1,7 +1,7 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { openLocalDatabase, type LocalSQLiteDatabase } from './sqliteClient';
-import { SEED_EXERCISES } from './seedData';
+import { FULL_SEED_EXERCISES, SEED_CATALOG_VERSION } from './seedData';
 
 let dbInstance: LocalSQLiteDatabase | null = null;
 
@@ -212,19 +212,22 @@ export const initializeDatabase = async () => {
       });
     }
 
-    // Seed exercise catalog only (no sample routines or stats)
+    // Idempotent versioned exercise catalog seeding (existing installs automatically receive new exercises)
     const countResult = db.getFirstSync<{ count: number }>(`SELECT COUNT(*) as count FROM exercises;`);
     const count = countResult?.count ?? 0;
+    const versionRow = db.getFirstSync<{ value: string }>(
+      `SELECT value FROM app_settings WHERE key = 'seed_catalog_version';`
+    );
 
-    if (count === 0) {
+    if (count === 0 || versionRow?.value !== SEED_CATALOG_VERSION) {
       const now = new Date().toISOString();
       const insertStmt = db.prepareSync(`
-        INSERT INTO exercises (id, name, category, secondaryMuscles, movementPattern, equipment, instructions, isCustom, createdAt)
+        INSERT OR IGNORE INTO exercises (id, name, category, secondaryMuscles, movementPattern, equipment, instructions, isCustom, createdAt)
         VALUES ($id, $name, $category, $secondaryMuscles, $movementPattern, $equipment, $instructions, $isCustom, $createdAt);
       `);
 
       db.withTransactionSync(() => {
-        for (const ex of SEED_EXERCISES) {
+        for (const ex of FULL_SEED_EXERCISES) {
           insertStmt.executeSync({
             $id: ex.id,
             $name: ex.name,
@@ -237,6 +240,10 @@ export const initializeDatabase = async () => {
             $createdAt: now,
           });
         }
+        db.runSync(
+          `INSERT OR REPLACE INTO app_settings (key, value) VALUES ('seed_catalog_version', ?);`,
+          [SEED_CATALOG_VERSION]
+        );
       });
       insertStmt.finalizeSync();
     }
@@ -247,10 +254,29 @@ export const initializeDatabase = async () => {
 
 const initWebStorage = async () => {
   const existing = await AsyncStorage.getItem(WEB_STORAGE_KEYS.EXERCISES);
+  const now = new Date().toISOString();
   if (!existing) {
-    const now = new Date().toISOString();
-    const seeded = SEED_EXERCISES.map((e) => ({ ...e, createdAt: now }));
+    const seeded = FULL_SEED_EXERCISES.map((e) => ({ ...e, createdAt: now }));
     await AsyncStorage.setItem(WEB_STORAGE_KEYS.EXERCISES, JSON.stringify(seeded));
+  } else {
+    try {
+      const parsed: any[] = JSON.parse(existing);
+      const existingIds = new Set(parsed.map((e) => e.id));
+      let added = false;
+      for (const seed of FULL_SEED_EXERCISES) {
+        if (!existingIds.has(seed.id)) {
+          parsed.push({ ...seed, createdAt: now });
+          existingIds.add(seed.id);
+          added = true;
+        }
+      }
+      if (added) {
+        await AsyncStorage.setItem(WEB_STORAGE_KEYS.EXERCISES, JSON.stringify(parsed));
+      }
+    } catch {
+      const seeded = FULL_SEED_EXERCISES.map((e) => ({ ...e, createdAt: now }));
+      await AsyncStorage.setItem(WEB_STORAGE_KEYS.EXERCISES, JSON.stringify(seeded));
+    }
   }
   const existingRoutines = await AsyncStorage.getItem(WEB_STORAGE_KEYS.ROUTINES);
   if (!existingRoutines) {

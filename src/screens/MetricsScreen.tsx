@@ -2,7 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TextInput, Platform, Keyboard, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { Scale, Plus, Trophy, ChevronRight, BarChart3, Trash2 } from 'lucide-react-native';
+import { Scale, Plus, Trophy, ChevronRight, BarChart3, Trash2, Settings } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
@@ -98,7 +98,14 @@ export const MetricsScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       <AmbientBackdrop />
-      <Header title="Progress" subtitle="Personal records & bodyweight trends" />
+      <Header
+        title="Progress"
+        subtitle="Personal records & bodyweight trends"
+        rightAction={{
+          icon: <Settings size={19} color={Colors.textSecondary} />,
+          onPress: () => navigation.navigate('Settings'),
+        }}
+      />
 
       <ScrollView
         style={styles.contentScroll}

@@ -338,6 +338,7 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
   }
 
   // 4. Activate plan & save cycle / weeklySchedule / rules / deloads settings
+  ExerciseRepository.invalidateCache();
   await PlanRepository.upsertAndActivate(newPlanMeta);
   await SettingsRepository.set(SETTINGS_KEYS.ACTIVE_PLAN_ID, planFile.plan.id);
   await SettingsRepository.setJSON(SETTINGS_KEYS.CYCLE, planFile.cycle);

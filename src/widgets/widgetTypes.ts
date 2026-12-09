@@ -15,6 +15,10 @@ export interface BerzerkWidgetSnapshot {
   cycleDots: boolean[];
   isRestDay: boolean;
   isDeload: boolean;
+  isCompletedToday: boolean;
+  completedSummary: string;
+  completedDurationLabel: string;
+  tomorrowLabel: string;
   exerciseCount: number;
   totalWorkingSets: number;
   exercises: WidgetExercisePreview[];
@@ -33,13 +37,17 @@ export const FALLBACK_WIDGET_SNAPSHOT: BerzerkWidgetSnapshot = {
   cycleDots: [false, false, false, false, false, false, false],
   isRestDay: false,
   isDeload: false,
+  isCompletedToday: false,
+  completedSummary: '',
+  completedDurationLabel: '',
+  tomorrowLabel: '',
   exerciseCount: 0,
   totalWorkingSets: 0,
   exercises: [
     {
       name: 'Open BERZERK to load your plan',
       detail: 'Working sets only · Cycle synced',
-      restLabel: 'Start',
+      restLabel: 'Open',
     },
   ],
   routineId: '',

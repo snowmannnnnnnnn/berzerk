@@ -21,7 +21,6 @@ import { Flame } from 'lucide-react-native';
 
 import { Colors } from './src/theme/colors';
 import { initializeDatabase } from './src/database/db';
-import { CycleRepository } from './src/database/repositories/cycleRepository';
 import { syncDailyWorkoutNotification } from './src/utils/notifications';
 import { syncBerzerkWidgets } from './src/widgets/syncWidgets';
 import { PillTabBar } from './src/components/PillTabBar';
@@ -37,6 +36,7 @@ import { RoutineEditorScreen } from './src/screens/RoutineEditorScreen';
 import { ExerciseDetailScreen } from './src/screens/ExerciseDetailScreen';
 import { CalendarDayScreen } from './src/screens/CalendarDayScreen';
 import { PlanImportScreen } from './src/screens/PlanImportScreen';
+import { SettingsScreen } from './src/screens/SettingsScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -173,18 +173,8 @@ export default function App() {
       .replace(/^\/+/, '')
       .toLowerCase();
 
-    if (route === 'start-next') {
-      try {
-        const next = await CycleRepository.getNextUp();
-        if (next && next.kind === 'workout') {
-          navigationRef.navigate('ActiveWorkout', { routineId: next.routine.id });
-          return;
-        }
-      } catch {
-        // Fall through to Home on lookup failure
-      }
-      navigationRef.navigate('MainTabs', { screen: 'Home' });
-    } else if (route === 'home') {
+    // Fixed allowlist: all widget deep links (including legacy start-next) land cleanly on Home.
+    if (route === 'home' || route === 'start-next' || route === '') {
       navigationRef.navigate('MainTabs', { screen: 'Home' });
     }
   }, []);
@@ -272,6 +262,7 @@ export default function App() {
               <Stack.Screen name="ExerciseDetail" component={ExerciseDetailScreen} />
               <Stack.Screen name="CalendarDay" component={CalendarDayScreen} />
               <Stack.Screen name="PlanImport" component={PlanImportScreen} />
+              <Stack.Screen name="Settings" component={SettingsScreen} />
             </Stack.Navigator>
           </NavigationContainer>
         </GestureHandlerRootView>

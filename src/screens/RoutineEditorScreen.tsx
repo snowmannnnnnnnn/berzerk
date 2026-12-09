@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -18,12 +18,16 @@ import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { KeyboardDoneBar, useKeyboardHeight } from '../components/KeyboardDoneBar';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
+import { OnlineSearchFooter } from '../components/OnlineSearchFooter';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
 import { CycleRepository } from '../database/repositories/cycleRepository';
 import { formatRestShort, resolveRestSeconds } from '../utils/restRules';
+import { filterAndRankExercises } from '../utils/exerciseSearch';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
 import { Exercise, RestRules, RoutineExercise, RoutineSet } from '../types';
+
+const ROUTINE_PICKER_PAGE_SIZE = 40;
 
 interface EditableRoutineExercise extends Omit<RoutineExercise, 'id' | 'routineId'> {
   exercise?: Exercise;
@@ -46,18 +50,42 @@ export const RoutineEditorScreen: React.FC = () => {
 
   const [pickerVisible, setPickerVisible] = useState(false);
   const [allExercises, setAllExercises] = useState<Exercise[]>([]);
+  const [frequentIds, setFrequentIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [pickerLimit, setPickerLimit] = useState(ROUTINE_PICKER_PAGE_SIZE);
 
   useEffect(() => {
     loadData();
   }, [routineId]);
 
+  useEffect(() => {
+    if (!pickerVisible) return;
+    setPickerLimit(ROUTINE_PICKER_PAGE_SIZE);
+    let cancelled = false;
+    Promise.all([ExerciseRepository.getAll(), ExerciseRepository.getFrequentIds()]).then(
+      ([exercises, freq]) => {
+        if (!cancelled) {
+          setAllExercises(exercises);
+          setFrequentIds(freq);
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [pickerVisible]);
+
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+      setPickerLimit(ROUTINE_PICKER_PAGE_SIZE);
+    }, 80);
+    return () => clearTimeout(id);
+  }, [searchQuery]);
+
   const loadData = async () => {
-    const [exercises, rules] = await Promise.all([
-      ExerciseRepository.getAll(),
-      CycleRepository.getRestRules(),
-    ]);
-    setAllExercises(exercises);
+    const rules = await CycleRepository.getRestRules();
     setRestRules(rules);
 
     if (routineId) {
@@ -178,10 +206,17 @@ export const RoutineEditorScreen: React.FC = () => {
   const colorOptions = [Colors.primary, Colors.accent, Colors.peach, Colors.sky, Colors.success, Colors.warning];
   const groupPreview = name.trim() ? getGroupName(name) : 'Workout';
 
-  const filteredPickerExercises = allExercises.filter(
-    (e) =>
-      e.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      e.category.toLowerCase().includes(searchQuery.toLowerCase())
+  const allFilteredPicker = useMemo(() => {
+    if (!pickerVisible) return [];
+    return filterAndRankExercises(allExercises, debouncedQuery, {
+      frequentIds,
+      limit: debouncedQuery.trim() ? ROUTINE_PICKER_PAGE_SIZE : undefined,
+    });
+  }, [pickerVisible, allExercises, debouncedQuery, frequentIds]);
+
+  const filteredPickerExercises = useMemo(
+    () => allFilteredPicker.slice(0, pickerLimit),
+    [allFilteredPicker, pickerLimit]
   );
 
   return (
@@ -369,7 +404,27 @@ export const RoutineEditorScreen: React.FC = () => {
               keyExtractor={(item) => item.id}
               keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
+              initialNumToRender={20}
+              maxToRenderPerBatch={20}
+              windowSize={7}
+              onEndReachedThreshold={0.4}
+              onEndReached={() => {
+                if (pickerLimit < allFilteredPicker.length) {
+                  setPickerLimit((n) => n + ROUTINE_PICKER_PAGE_SIZE);
+                }
+              }}
               contentContainerStyle={{ paddingBottom: 30, gap: 8 }}
+              ListFooterComponent={
+                <OnlineSearchFooter
+                  query={debouncedQuery}
+                  existingExercises={allExercises}
+                  actionLabel="Add"
+                  onExerciseReady={(ex) => {
+                    setAllExercises((prev) => [...prev, ex]);
+                    handleAddExercise(ex);
+                  }}
+                />
+              }
               renderItem={({ item }) => (
                 <TouchableOpacity
                   style={styles.pickerItem}

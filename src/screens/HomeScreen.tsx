@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -40,7 +40,13 @@ import { CycleRepository, NextUpResult } from '../database/repositories/cycleRep
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
 import { PRRepository } from '../database/repositories/prRepository';
 import { PlanRepository } from '../database/repositories/planRepository';
-import { getNotificationSettings } from '../utils/notifications';
+import { cancelRestEndNotification, getNotificationSettings } from '../utils/notifications';
+import {
+  ActiveWorkoutDraft,
+  clearActiveWorkoutDraft,
+  loadActiveWorkoutDraft,
+} from '../utils/activeWorkoutDraft';
+import { syncBerzerkWidgets } from '../widgets/syncWidgets';
 import {
   addDays,
   formatFriendlyDate,
@@ -49,7 +55,7 @@ import {
   toLocalDateString,
   WeekDayItem,
 } from '../utils/dateUtils';
-import { estimateRoutineMinutes } from '../utils/restRules';
+import { estimateRoutineMinutes, formatElapsedTime } from '../utils/restRules';
 import { formatVolume } from '../utils/prCalculator';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
 import {
@@ -86,23 +92,35 @@ export const HomeScreen: React.FC = () => {
   const [pointerModalVisible, setPointerModalVisible] = useState(false);
   const [previewRoutine, setPreviewRoutine] = useState<Routine | null>(null);
   const [deleteLogTarget, setDeleteLogTarget] = useState<WorkoutLog | null>(null);
+  const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraft | null>(null);
+  const [discardDraftVisible, setDiscardDraftVisible] = useState(false);
+  const [draftNowMs, setDraftNowMs] = useState(Date.now());
 
   const weekDays = getWeekDates(addDays(todayStr, weekOffset * 7));
 
+  useEffect(() => {
+    if (!activeDraft) return;
+    setDraftNowMs(Date.now());
+    const id = setInterval(() => setDraftNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [activeDraft]);
+
   const loadData = async (offset = weekOffset) => {
     const targetWeek = getWeekDates(addDays(todayStr, offset * 7));
-    const [plan, next, cyc, ptr, ws, ordered, deload, notifSettings, logs, doneToday] = await Promise.all([
-      PlanRepository.getActivePlan(),
-      CycleRepository.getNextUp(),
-      CycleRepository.getCycle(),
-      CycleRepository.getPointer(),
-      CycleRepository.getWeeklySchedule(),
-      CycleRepository.getOrderedCycleRoutines(),
-      CycleRepository.getActiveDeload(todayStr),
-      getNotificationSettings(),
-      WorkoutLogRepository.getLogsBetween(targetWeek[0].dateString, targetWeek[6].dateString),
-      WorkoutLogRepository.getLogsForDate(todayStr),
-    ]);
+    const [plan, next, cyc, ptr, ws, ordered, deload, notifSettings, logs, doneToday, draft] =
+      await Promise.all([
+        PlanRepository.getActivePlan(),
+        CycleRepository.getNextUp(),
+        CycleRepository.getCycle(),
+        CycleRepository.getPointer(),
+        CycleRepository.getWeeklySchedule(),
+        CycleRepository.getOrderedCycleRoutines(),
+        CycleRepository.getActiveDeload(todayStr),
+        getNotificationSettings(),
+        WorkoutLogRepository.getLogsBetween(targetWeek[0].dateString, targetWeek[6].dateString),
+        WorkoutLogRepository.getLogsForDate(todayStr),
+        loadActiveWorkoutDraft(),
+      ]);
 
     const map = new Map<string, WorkoutLog[]>();
     for (const log of logs) {
@@ -122,6 +140,7 @@ export const HomeScreen: React.FC = () => {
     setReminderEnabled(notifSettings.enabled);
     setWeekLogsByDate(map);
     setTodayDoneLogs(doneToday);
+    setActiveDraft(draft);
   };
 
   useFocusEffect(
@@ -152,12 +171,14 @@ export const HomeScreen: React.FC = () => {
 
   const handleSkipRest = async () => {
     await CycleRepository.skipRest();
+    syncBerzerkWidgets().catch(() => {});
     await loadData(weekOffset);
   };
 
   const handlePickCyclePointer = async (index: number) => {
     await CycleRepository.setPointer(index);
     setPointerModalVisible(false);
+    syncBerzerkWidgets().catch(() => {});
     await loadData(weekOffset);
   };
 
@@ -168,7 +189,15 @@ export const HomeScreen: React.FC = () => {
     await WorkoutLogRepository.delete(target.id);
     await PRRepository.rebuildAllFromLogs();
     await CycleRepository.rewindAfterDeletingLog(target.routineId);
+    syncBerzerkWidgets().catch(() => {});
     await loadData(weekOffset);
+  };
+
+  const handleDiscardActiveDraft = async () => {
+    setDiscardDraftVisible(false);
+    await clearActiveWorkoutDraft();
+    await cancelRestEndNotification();
+    setActiveDraft(null);
   };
 
   // Build unique group chips in cycle order
@@ -381,6 +410,42 @@ export const HomeScreen: React.FC = () => {
             </GlassGroup>
           </GlassSurface>
         </View>
+
+        {/* Active In-Progress Workout Draft Banner */}
+        {activeDraft ? (
+          <View style={styles.resumeBanner}>
+            <View style={{ flex: 1 }}>
+              <View style={styles.resumeLabelRow}>
+                <View style={styles.resumePulseDot} />
+                <Text style={styles.resumeEyebrow}>WORKOUT IN PROGRESS</Text>
+              </View>
+              <Text style={styles.resumeTitle} numberOfLines={1}>
+                {activeDraft.workoutName}
+              </Text>
+              <Text style={styles.resumeElapsed}>
+                ⏱ {formatElapsedTime(Math.max(0, Math.floor((draftNowMs - activeDraft.startedAtMs) / 1000)))}
+              </Text>
+            </View>
+            <View style={styles.resumeActions}>
+              <Button
+                title="Resume"
+                variant="primary"
+                size="sm"
+                icon={<Play size={13} color={Colors.buttonText} fill={Colors.buttonText} />}
+                onPress={() => navigation.navigate('ActiveWorkout', { resumeDraft: true })}
+              />
+              <TouchableOpacity
+                style={styles.resumeDiscardBtn}
+                onPress={() => setDiscardDraftVisible(true)}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="Discard in-progress workout"
+              >
+                <Trash2 size={15} color={Colors.danger} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
 
         {/* Week Navigation Bar + Date Strip */}
         <View style={styles.weekNavRow}>
@@ -980,6 +1045,39 @@ export const HomeScreen: React.FC = () => {
                 variant="danger"
                 size="md"
                 onPress={handleConfirmDeleteLog}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+      {/* Discard Active Workout Draft Modal */}
+      <Modal
+        visible={discardDraftVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDiscardDraftVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Discard In-Progress Workout?</Text>
+            <Text style={styles.deleteModalBody}>
+              This clears your unsaved sets and elapsed timer for{' '}
+              {activeDraft?.workoutName || 'this workout'}. Completed history is untouched.
+            </Text>
+            <View style={styles.modalActionsRow}>
+              <Button
+                title="Keep"
+                variant="secondary"
+                size="md"
+                onPress={() => setDiscardDraftVisible(false)}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Discard"
+                variant="danger"
+                size="md"
+                onPress={handleDiscardActiveDraft}
                 style={{ flex: 1 }}
               />
             </View>
@@ -1656,5 +1754,61 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
     marginTop: 4,
+  },
+  resumeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    backgroundColor: Colors.card,
+    borderWidth: 1.5,
+    borderColor: Colors.primaryBorder,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+  },
+  resumeLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
+  resumePulseDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: Colors.primary,
+  },
+  resumeEyebrow: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: Colors.primary,
+    letterSpacing: 0.7,
+  },
+  resumeTitle: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: Colors.text,
+  },
+  resumeElapsed: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  resumeActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  resumeDiscardBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 69, 58, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 69, 58, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

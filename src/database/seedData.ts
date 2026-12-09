@@ -1,4 +1,5 @@
-import { Exercise } from '../types';
+import { EquipmentType, Exercise, MovementPattern, MuscleGroup } from '../types';
+import rawCatalog from './exerciseCatalog.json';
 
 export const SEED_EXERCISES: Omit<Exercise, 'createdAt'>[] = [
   // CHEST
@@ -373,5 +374,477 @@ export const SEED_EXERCISES: Omit<Exercise, 'createdAt'>[] = [
     equipment: 'Bodyweight',
     instructions: 'Hold horizontal isometric body position resting on elbows and toes with braced core.',
     isCustom: false,
-  }
+  },
 ];
+
+export const CURATED_GYM_EXERCISES: Omit<Exercise, 'createdAt'>[] = [
+  // TRICEPS — OVERHEAD & CABLE VARIANTS
+  {
+    id: 'ex_standing_db_overhead_tricep_ext',
+    name: 'Standing Dumbbell Overhead Tricep Extension',
+    category: 'Triceps',
+    secondaryMuscles: 'Tricep Long Head',
+    movementPattern: 'Isolation',
+    equipment: 'Dumbbell',
+    instructions: 'Stand tall holding one dumbbell with both hands overhead. Lower behind head with elbows tucked, extend fully to lockout.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_standing_cable_overhead_tricep_ext',
+    name: 'Standing Cable Overhead Tricep Extension',
+    category: 'Triceps',
+    secondaryMuscles: 'Tricep Long Head',
+    movementPattern: 'Isolation',
+    equipment: 'Cable',
+    instructions: 'Face away from low or mid pulley holding rope overhead. Lean slightly forward and extend elbows smoothly overhead.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_seated_db_overhead_tricep_ext',
+    name: 'Seated Dumbbell Overhead Tricep Extension',
+    category: 'Triceps',
+    secondaryMuscles: 'Tricep Long Head',
+    movementPattern: 'Isolation',
+    equipment: 'Dumbbell',
+    instructions: 'Sit upright on back-supported bench. Lower dumbbell behind head for a deep long-head stretch and press back overhead.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_seated_cable_overhead_tricep_ext',
+    name: 'Seated Cable Overhead Tricep Extension',
+    category: 'Triceps',
+    secondaryMuscles: 'Tricep Long Head',
+    movementPattern: 'Isolation',
+    equipment: 'Cable',
+    instructions: 'Sit facing away from cable stack with rope overhead. Keep upper arms fixed and extend elbows through full range.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_single_arm_db_overhead_tricep_ext',
+    name: 'Single-Arm Overhead Dumbbell Tricep Extension',
+    category: 'Triceps',
+    secondaryMuscles: 'Tricep Long Head',
+    movementPattern: 'Isolation',
+    equipment: 'Dumbbell',
+    instructions: 'Hold dumbbell in one hand overhead, lower behind opposite shoulder keeping elbow steady, and extend smoothly.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_ez_bar_overhead_tricep_ext',
+    name: 'EZ-Bar Overhead Tricep Extension',
+    category: 'Triceps',
+    secondaryMuscles: 'Tricep Long Head',
+    movementPattern: 'Isolation',
+    equipment: 'EZ Bar',
+    instructions: 'Seated or standing, grip EZ-bar narrow overhead. Lower behind head under control and extend back to lockout.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_katana_cable_tricep_ext',
+    name: 'Katana Cable Tricep Extension',
+    category: 'Triceps',
+    secondaryMuscles: 'Tricep Long Head',
+    movementPattern: 'Isolation',
+    equipment: 'Cable',
+    instructions: 'Using dual crossed cables behind you, extend both arms overhead in a natural diagonal path.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_single_arm_cable_tricep_pushdown',
+    name: 'Single-Arm Cable Tricep Pushdown',
+    category: 'Triceps',
+    secondaryMuscles: 'Lateral Tricep Head',
+    movementPattern: 'Isolation',
+    equipment: 'Cable',
+    instructions: 'Pin elbow to torso and extend handle down cleanly without shoulder roll.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_cross_body_cable_tricep_ext',
+    name: 'Cross-Body Cable Tricep Extension',
+    category: 'Triceps',
+    secondaryMuscles: 'Tricep Long Head, Lateral Head',
+    movementPattern: 'Isolation',
+    equipment: 'Cable',
+    instructions: 'Set pulley to shoulder height, grip cuff or bare cable, and extend arm across and down in line with the cable.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_jm_press',
+    name: 'JM Press',
+    category: 'Triceps',
+    secondaryMuscles: 'Chest, Front Delts',
+    movementPattern: 'Horizontal Push',
+    equipment: 'Barbell',
+    instructions: 'Hybrid close-grip bench and skull crusher. Lower bar toward chin/neck with elbows forward, then press straight up.',
+    isCustom: false,
+  },
+
+  // HAMSTRINGS, QUADS, GLUTES, CALVES
+  {
+    id: 'ex_seated_hamstring_curl',
+    name: 'Seated Hamstring Curl',
+    category: 'Hamstrings',
+    secondaryMuscles: 'Calves',
+    movementPattern: 'Isolation',
+    equipment: 'Machine',
+    instructions: 'Lock thigh pad snugly over knees and hinge slightly forward for maximum hamstring stretch. Curl heels back under seat.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_db_romanian_deadlift',
+    name: 'Dumbbell Romanian Deadlift (RDL)',
+    category: 'Hamstrings',
+    secondaryMuscles: 'Glutes, Lower Back',
+    movementPattern: 'Hinge',
+    equipment: 'Dumbbell',
+    instructions: 'Keep dumbbells close to thighs, push hips back with soft knees until hamstrings stretch, drive hips forward to stand.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_pendulum_squat',
+    name: 'Pendulum Squat',
+    category: 'Quadriceps',
+    secondaryMuscles: 'Glutes',
+    movementPattern: 'Squat',
+    equipment: 'Machine',
+    instructions: 'Brace back against pad, descend into deep knee flexion along the pendulum arc, and drive through mid-foot.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_smith_squat',
+    name: 'Smith Machine Squat',
+    category: 'Quadriceps',
+    secondaryMuscles: 'Glutes, Core',
+    movementPattern: 'Squat',
+    equipment: 'Smith Machine',
+    instructions: 'Position feet slightly forward of bar path, keep torso upright, squat deep and drive smoothly up.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_walking_db_lunge',
+    name: 'Walking Dumbbell Lunge',
+    category: 'Quadriceps',
+    secondaryMuscles: 'Glutes, Hamstrings',
+    movementPattern: 'Lunge',
+    equipment: 'Dumbbell',
+    instructions: 'Take controlled forward strides, lower rear knee toward floor, and drive through front heel.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_barbell_hip_thrust',
+    name: 'Barbell Hip Thrust',
+    category: 'Glutes',
+    secondaryMuscles: 'Hamstrings, Core',
+    movementPattern: 'Hinge',
+    equipment: 'Barbell',
+    instructions: 'Rest upper back on bench with padded bar across hips. Drive hips to full extension with posterior pelvic tilt.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_machine_hip_thrust',
+    name: 'Machine Hip Thrust',
+    category: 'Glutes',
+    secondaryMuscles: 'Hamstrings',
+    movementPattern: 'Hinge',
+    equipment: 'Machine',
+    instructions: 'Secure belt or pad across hips, keep chin tucked, and squeeze glutes at top lockout for 1 second.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_hip_adductor_machine',
+    name: 'Hip Adductor Machine',
+    category: 'Glutes',
+    secondaryMuscles: 'Adductors, Inner Thighs',
+    movementPattern: 'Isolation',
+    equipment: 'Machine',
+    instructions: 'Sit upright with pads inside knees. Bring legs together under control and pause briefly.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_hip_abductor_machine',
+    name: 'Hip Abductor Machine',
+    category: 'Glutes',
+    secondaryMuscles: 'Glute Medius',
+    movementPattern: 'Isolation',
+    equipment: 'Machine',
+    instructions: 'Press knees outward against pads smoothly without rocking torso.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_seated_calf_raise',
+    name: 'Seated Calf Raise',
+    category: 'Calves',
+    secondaryMuscles: 'Soleus',
+    movementPattern: 'Isolation',
+    equipment: 'Machine',
+    instructions: 'Lower heels into a deep paused stretch at the bottom, then press high onto the balls of your feet.',
+    isCustom: false,
+  },
+
+  // CHEST
+  {
+    id: 'ex_smith_incline_press',
+    name: 'Smith Machine Incline Bench Press',
+    category: 'Chest',
+    secondaryMuscles: 'Upper Chest, Front Delts, Triceps',
+    movementPattern: 'Horizontal Push',
+    equipment: 'Smith Machine',
+    instructions: 'Set bench to 30 degrees under Smith bar. Lower bar to upper chest with control and press to lockout.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_machine_chest_press',
+    name: 'Machine Chest Press',
+    category: 'Chest',
+    secondaryMuscles: 'Triceps, Front Delts',
+    movementPattern: 'Horizontal Push',
+    equipment: 'Machine',
+    instructions: 'Align handles with mid-chest, keep shoulders pinned back against pad, and press smoothly.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_incline_machine_chest_press',
+    name: 'Incline Machine Chest Press',
+    category: 'Chest',
+    secondaryMuscles: 'Upper Chest, Front Delts, Triceps',
+    movementPattern: 'Horizontal Push',
+    equipment: 'Machine',
+    instructions: 'Press handles along the converging incline path while maintaining retracted shoulder blades.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_high_to_low_cable_fly',
+    name: 'High-to-Low Cable Fly',
+    category: 'Chest',
+    secondaryMuscles: 'Lower Chest, Front Delts',
+    movementPattern: 'Isolation',
+    equipment: 'Cable',
+    instructions: 'Set pulleys high and sweep handles down and together in front of lower torso with slight elbow bend.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_low_to_high_cable_fly',
+    name: 'Low-to-High Cable Fly',
+    category: 'Chest',
+    secondaryMuscles: 'Upper Chest, Front Delts',
+    movementPattern: 'Isolation',
+    equipment: 'Cable',
+    instructions: 'Set pulleys low and arc handles upward to upper-chest height, squeezing clavicular pecs.',
+    isCustom: false,
+  },
+
+  // BACK
+  {
+    id: 'ex_chest_supported_tbar_row',
+    name: 'Chest-Supported T-Bar Row',
+    category: 'Back',
+    secondaryMuscles: 'Rhomboids, Traps, Rear Delts, Biceps',
+    movementPattern: 'Horizontal Pull',
+    equipment: 'Machine',
+    instructions: 'Brace chest firmly on pad and drive elbows back smoothly, pausing at full scapular retraction.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_neutral_grip_lat_pulldown',
+    name: 'Neutral-Grip Lat Pulldown',
+    category: 'Back',
+    secondaryMuscles: 'Biceps, Lats, Lower Traps',
+    movementPattern: 'Vertical Pull',
+    equipment: 'Cable',
+    instructions: 'Use a shoulder-width neutral attachment. Pull elbows down toward ribs while keeping chest proud.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_single_arm_cable_lat_pulldown',
+    name: 'Single-Arm Cable Lat Pulldown',
+    category: 'Back',
+    secondaryMuscles: 'Lats, Biceps',
+    movementPattern: 'Vertical Pull',
+    equipment: 'Cable',
+    instructions: 'Kneel or sit angled toward pulley, drive single elbow down to hip in line with lat fibers.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_single_arm_db_row',
+    name: 'Single-Arm Dumbbell Row',
+    category: 'Back',
+    secondaryMuscles: 'Lats, Rhomboids, Biceps',
+    movementPattern: 'Horizontal Pull',
+    equipment: 'Dumbbell',
+    instructions: 'Brace one hand on bench, keep spine neutral, and pull dumbbell back toward hip pocket.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_machine_high_row',
+    name: 'Machine High Row',
+    category: 'Back',
+    secondaryMuscles: 'Lats, Upper Back, Biceps',
+    movementPattern: 'Vertical Pull',
+    equipment: 'Machine',
+    instructions: 'Brace chest on pad and pull handles down and back toward lower ribs.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_cable_straight_arm_pulldown',
+    name: 'Cable Straight-Arm Pulldown',
+    category: 'Back',
+    secondaryMuscles: 'Lats, Long Head Triceps, Core',
+    movementPattern: 'Isolation',
+    equipment: 'Cable',
+    instructions: 'With soft elbows, sweep bar or rope from overhead down to thighs by depressing lats.',
+    isCustom: false,
+  },
+
+  // SHOULDERS
+  {
+    id: 'ex_machine_shoulder_press',
+    name: 'Machine Shoulder Press',
+    category: 'Shoulders',
+    secondaryMuscles: 'Triceps, Upper Chest',
+    movementPattern: 'Vertical Push',
+    equipment: 'Machine',
+    instructions: 'Adjust seat so handles start near ear level. Press overhead under control without shrugging.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_machine_lateral_raise',
+    name: 'Machine Lateral Raise',
+    category: 'Shoulders',
+    secondaryMuscles: 'Side Delts',
+    movementPattern: 'Isolation',
+    equipment: 'Machine',
+    instructions: 'Drive pads outward through elbows until upper arms reach shoulder height; lower slowly.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_single_arm_cable_lateral_raise',
+    name: 'Single-Arm Cable Lateral Raise',
+    category: 'Shoulders',
+    secondaryMuscles: 'Side Delts',
+    movementPattern: 'Isolation',
+    equipment: 'Cable',
+    instructions: 'Set pulley at wrist height, sweep arm out in the scapular plane with constant cable tension.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_rear_delt_reverse_pec_deck',
+    name: 'Rear Delt Reverse Pec Deck',
+    category: 'Shoulders',
+    secondaryMuscles: 'Rear Delts, Rhomboids, Mid Traps',
+    movementPattern: 'Horizontal Pull',
+    equipment: 'Machine',
+    instructions: 'Face seat pad, extend arms back and slightly out to isolate posterior deltoids without shrugging.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_cable_rear_delt_fly',
+    name: 'Cable Rear Delt Fly',
+    category: 'Shoulders',
+    secondaryMuscles: 'Rear Delts, Upper Back',
+    movementPattern: 'Horizontal Pull',
+    equipment: 'Cable',
+    instructions: 'Cross opposite cables at shoulder height and pull outward in a wide controlled arc.',
+    isCustom: false,
+  },
+
+  // BICEPS
+  {
+    id: 'ex_bayesian_cable_curl',
+    name: 'Bayesian Cable Curl',
+    category: 'Biceps',
+    secondaryMuscles: 'Biceps Long Head',
+    movementPattern: 'Isolation',
+    equipment: 'Cable',
+    instructions: 'Face away from low pulley with shoulder slightly extended behind torso; curl smoothly for loaded stretch.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_machine_preacher_curl',
+    name: 'Machine Preacher Curl',
+    category: 'Biceps',
+    secondaryMuscles: 'Brachialis, Forearms',
+    movementPattern: 'Isolation',
+    equipment: 'Machine',
+    instructions: 'Rest upper arms flush on pad, lower under control to full stretch, and curl to peak contraction.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_ez_bar_preacher_curl',
+    name: 'EZ-Bar Preacher Curl',
+    category: 'Biceps',
+    secondaryMuscles: 'Brachialis, Forearms',
+    movementPattern: 'Isolation',
+    equipment: 'EZ Bar',
+    instructions: 'Keep triceps anchored to preacher pad, curl EZ-bar up cleanly without lifting elbows.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_cable_rope_hammer_curl',
+    name: 'Cable Rope Hammer Curl',
+    category: 'Biceps',
+    secondaryMuscles: 'Brachioradialis, Forearms',
+    movementPattern: 'Isolation',
+    equipment: 'Cable',
+    instructions: 'Attach rope to low pulley, keep palms neutral facing each other, and curl keeping elbows pinned.',
+    isCustom: false,
+  },
+  {
+    id: 'ex_spider_curl',
+    name: 'Spider Curl',
+    category: 'Biceps',
+    secondaryMuscles: 'Biceps Short Head',
+    movementPattern: 'Isolation',
+    equipment: 'Dumbbell',
+    instructions: 'Lie chest-down on an incline bench with arms hanging straight vertically and curl without swinging.',
+    isCustom: false,
+  },
+];
+
+interface RawCatalogEntry {
+  id: string;
+  name: string;
+  category: MuscleGroup;
+  equipment: EquipmentType;
+  movementPattern?: MovementPattern;
+  secondaryMuscles?: string;
+  instructions?: string;
+}
+
+const buildFullSeedExercises = (): Omit<Exercise, 'createdAt'>[] => {
+  const combined: Omit<Exercise, 'createdAt'>[] = [];
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+  const pushUnique = (ex: Omit<Exercise, 'createdAt'>) => {
+    const nKey = norm(ex.name);
+    if (seenIds.has(ex.id) || seenNames.has(nKey)) return;
+    seenIds.add(ex.id);
+    seenNames.add(nKey);
+    combined.push(ex);
+  };
+
+  for (const ex of SEED_EXERCISES) pushUnique(ex);
+  for (const ex of CURATED_GYM_EXERCISES) pushUnique(ex);
+
+  for (const entry of rawCatalog as RawCatalogEntry[]) {
+    pushUnique({
+      id: entry.id,
+      name: entry.name,
+      category: entry.category,
+      equipment: entry.equipment,
+      movementPattern: entry.movementPattern,
+      secondaryMuscles: entry.secondaryMuscles,
+      instructions: entry.instructions,
+      isCustom: false,
+    });
+  }
+
+  return combined;
+};
+
+export const FULL_SEED_EXERCISES: Omit<Exercise, 'createdAt'>[] = buildFullSeedExercises();
+export const SEED_CATALOG_VERSION = '2';
+

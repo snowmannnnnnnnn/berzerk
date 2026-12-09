@@ -1,11 +1,15 @@
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import type * as NotificationsType from 'expo-notifications';
 import { NotificationSettings } from '../types';
 import { SettingsRepository } from '../database/repositories/settingsRepository';
 import { CycleRepository, SETTINGS_KEYS } from '../database/repositories/cycleRepository';
 import { estimateRoutineMinutes } from './restRules';
 
+const REST_NOTIF_ID_KEY = 'rest_timer_notif_id';
+const REST_NOTIF_ASKED_KEY = 'rest_timer_perm_asked_v1';
+
 let handlerConfigured = false;
+let restNotifSeq = 0;
 
 const getNotificationsModule = (): typeof NotificationsType | null => {
   if (Platform.OS === 'web') {
@@ -14,12 +18,24 @@ const getNotificationsModule = (): typeof NotificationsType | null => {
   const mod = require('expo-notifications') as typeof NotificationsType;
   if (!handlerConfigured) {
     mod.setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowBanner: true,
-        shouldShowList: true,
-        shouldPlaySound: true,
-        shouldSetBadge: false,
-      }),
+      handleNotification: async (notification) => {
+        const isRestTimer = notification?.request?.content?.data?.kind === 'rest-timer';
+        const isForeground = AppState.currentState === 'active';
+        if (isRestTimer && isForeground) {
+          return {
+            shouldShowBanner: false,
+            shouldShowList: false,
+            shouldPlaySound: false,
+            shouldSetBadge: false,
+          };
+        }
+        return {
+          shouldShowBanner: true,
+          shouldShowList: true,
+          shouldPlaySound: true,
+          shouldSetBadge: false,
+        };
+      },
     });
     handlerConfigured = true;
   }
@@ -165,3 +181,91 @@ export const formatReminderTime = (hour: number, minute: number): string => {
   const mStr = String(minute).padStart(2, '0');
   return `${h12}:${mStr} ${period}`;
 };
+
+export const cancelRestEndNotification = async (): Promise<void> => {
+  restNotifSeq += 1;
+  const Notifications = getNotificationsModule();
+  if (!Notifications) return;
+
+  try {
+    const prevId = await SettingsRepository.get(REST_NOTIF_ID_KEY);
+    if (prevId) {
+      await Notifications.cancelScheduledNotificationAsync(prevId).catch(() => {});
+      await SettingsRepository.remove(REST_NOTIF_ID_KEY);
+    }
+  } catch {
+    // non-fatal
+  }
+};
+
+export const scheduleRestEndNotification = async (
+  endsAtMs: number,
+  exerciseName?: string
+): Promise<void> => {
+  const mySeq = ++restNotifSeq;
+  const Notifications = getNotificationsModule();
+  if (!Notifications) return;
+
+  const secondsLeft = Math.round((endsAtMs - Date.now()) / 1000);
+  if (secondsLeft < 2) {
+    await cancelRestEndNotification();
+    return;
+  }
+
+  try {
+    const prevId = await SettingsRepository.get(REST_NOTIF_ID_KEY);
+    if (prevId) {
+      await Notifications.cancelScheduledNotificationAsync(prevId).catch(() => {});
+      await SettingsRepository.remove(REST_NOTIF_ID_KEY);
+    }
+
+    if (mySeq !== restNotifSeq) return;
+
+    const existingPerm = await Notifications.getPermissionsAsync();
+    let granted = existingPerm.status === 'granted';
+    if (!granted) {
+      const alreadyAsked = await SettingsRepository.get(REST_NOTIF_ASKED_KEY);
+      if (alreadyAsked === 'true') return;
+      await SettingsRepository.set(REST_NOTIF_ASKED_KEY, 'true');
+      const requested = await Notifications.requestPermissionsAsync();
+      granted = requested.status === 'granted';
+      if (!granted) return;
+    }
+
+    if (mySeq !== restNotifSeq) return;
+
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync('rest-timer', {
+        name: 'Rest Timer Alerts',
+        importance: Notifications.AndroidImportance.HIGH,
+      });
+    }
+
+    const body = exerciseName
+      ? `Next set of ${exerciseName} is ready.`
+      : 'Time for your next working set.';
+
+    const id = await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Rest Over — Time to Lift!',
+        body,
+        sound: true,
+        data: { kind: 'rest-timer' },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds: secondsLeft,
+      },
+    });
+
+    if (mySeq !== restNotifSeq) {
+      await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+      return;
+    }
+
+    await SettingsRepository.set(REST_NOTIF_ID_KEY, id);
+  } catch {
+    // Never interrupt active workout if OS notification fails
+  }
+};
+

@@ -8,8 +8,8 @@ import {
   Edit3,
   Trash2,
   Upload,
-  Download,
   FileCode2,
+  ChevronRight,
   X,
 } from 'lucide-react-native';
 import { Colors } from '../theme/colors';
@@ -22,7 +22,6 @@ import { CatalogScreen } from './CatalogScreen';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { PlanRepository } from '../database/repositories/planRepository';
 import { CycleRepository } from '../database/repositories/cycleRepository';
-import { exportActivePlan, downloadOrSharePlanFile } from '../plan/exportPlan';
 import { formatRestShort } from '../utils/restRules';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
 import { PlanMeta, Routine } from '../types';
@@ -34,7 +33,6 @@ export const WorkoutsLibraryScreen: React.FC = () => {
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [activePlan, setActivePlan] = useState<PlanMeta | null>(null);
   const [cycle, setCycle] = useState<string[]>([]);
-  const [exportStatus, setExportStatus] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Routine | null>(null);
 
   const loadData = async () => {
@@ -59,17 +57,6 @@ export const WorkoutsLibraryScreen: React.FC = () => {
     await RoutineRepository.delete(deleteTarget.id);
     setDeleteTarget(null);
     loadData();
-  };
-
-  const handleExportPlan = async () => {
-    setExportStatus(null);
-    const plan = await exportActivePlan();
-    if (!plan) {
-      setExportStatus('No active plan or routines to export yet.');
-      return;
-    }
-    const res = await downloadOrSharePlanFile(plan);
-    setExportStatus(res.message);
   };
 
   const renderPlanWindow = (plan: PlanMeta) => {
@@ -126,46 +113,50 @@ export const WorkoutsLibraryScreen: React.FC = () => {
           style={styles.listWrapper}
           contentContainerStyle={[styles.listContent, { paddingBottom: 100 + insets.bottom }]}
         >
-          {/* Active Plan Management Card */}
-          <Card style={styles.planCard}>
-            <View style={styles.planHeaderRow}>
-              <View style={styles.planIconBox}>
-                <FileCode2 size={20} color={Colors.primary} />
+          {/* Compact Active Plan Strip (full Import/Export lives in Progress -> Settings) */}
+          {activePlan ? (
+            <TouchableOpacity
+              style={styles.planStrip}
+              onPress={() => navigation.navigate('Settings')}
+              activeOpacity={0.8}
+            >
+              <View style={styles.planStripIcon}>
+                <FileCode2 size={15} color={Colors.primary} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.planLabel}>ACTIVE PLAN</Text>
-                <Text style={styles.planName}>
-                  {activePlan ? activePlan.name : 'No plan imported'}
+                <Text style={styles.planStripName} numberOfLines={1}>
+                  {activePlan.name}
                 </Text>
-                <Text style={styles.planMeta}>
-                  {activePlan
-                    ? `${renderPlanWindow(activePlan)} · ${cycle.length} cycle slots`
-                    : 'Import a .plan.json file to configure your rotation'}
+                <Text style={styles.planStripMeta} numberOfLines={1}>
+                  {renderPlanWindow(activePlan)} · {cycle.length} cycle slots
                 </Text>
               </View>
-            </View>
+              <ChevronRight size={16} color={Colors.textMuted} />
+            </TouchableOpacity>
+          ) : routines.length === 0 ? (
+            <Card style={styles.planCard}>
+              <View style={styles.planHeaderRow}>
+                <View style={styles.planIconBox}>
+                  <FileCode2 size={20} color={Colors.primary} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.planLabel}>GET STARTED</Text>
+                  <Text style={styles.planName}>No plan imported yet</Text>
+                  <Text style={styles.planMeta}>
+                    Import a .plan.json file to configure your weekly rotation
+                  </Text>
+                </View>
+              </View>
 
-            <View style={styles.planActionsRow}>
               <Button
                 title="Import Plan"
                 variant="primary"
                 size="sm"
                 icon={<Upload size={14} color={Colors.buttonText} />}
                 onPress={() => navigation.navigate('PlanImport')}
-                style={{ flex: 1 }}
               />
-              <Button
-                title="Export JSON"
-                variant="secondary"
-                size="sm"
-                icon={<Download size={14} color={Colors.text} />}
-                onPress={handleExportPlan}
-                style={{ flex: 1 }}
-              />
-            </View>
-
-            {exportStatus ? <Text style={styles.exportStatus}>{exportStatus}</Text> : null}
-          </Card>
+            </Card>
+          ) : null}
 
           <TouchableOpacity
             style={styles.createCard}
@@ -329,6 +320,35 @@ const styles = StyleSheet.create({
   planCard: {
     padding: 16,
     gap: 12,
+  },
+  planStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  planStripIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: Colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  planStripName: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  planStripMeta: {
+    fontSize: 11,
+    color: Colors.textSecondary,
+    marginTop: 1,
   },
   planHeaderRow: {
     flexDirection: 'row',

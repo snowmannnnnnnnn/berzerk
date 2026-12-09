@@ -6,7 +6,6 @@ import {
   Spacer,
   Gauge,
   Circle,
-  Link,
 } from '@expo/ui/swift-ui';
 import {
   background,
@@ -34,9 +33,9 @@ const BerzerkNextUpWidgetLayout = (
   const isAccented = Boolean(
     environment.widgetRenderingMode && environment.widgetRenderingMode !== 'fullColor'
   );
-  const accent = props.accentHex || '#D7F36B';
+  const isDone = Boolean(props.isCompletedToday);
+  const accent = props.accentHex || (isDone ? '#30D158' : '#D7F36B');
   const homeUrl = 'berzerk://home';
-  const startUrl = props.isRestDay ? homeUrl : 'berzerk://start-next';
   const safeTotal = props.cycleTotal > 0 ? props.cycleTotal : 1;
   const cycleRatio = Math.max(0, Math.min(1, props.cycleCompleted / safeTotal));
   const cycleRatioLabel = `${props.cycleCompleted}/${props.cycleTotal}`;
@@ -45,10 +44,11 @@ const BerzerkNextUpWidgetLayout = (
   const dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
   const weekTag =
     props.weekLabel && props.weekLabel !== 'BERZERK' ? props.weekLabel : '';
+  const tomorrowTag = props.tomorrowLabel || '';
+  const doneSummary = props.completedSummary || 'Completed today';
+  const doneDuration = props.completedDurationLabel || '';
 
   // Adaptive styles so widgets stay crisp in both Full Color and iOS Clear/Tinted glass modes.
-  // In accented/vibrant modes, opaque hex backgrounds render as solid white masks; hierarchical
-  // fills render as translucent frosted layers that preserve text contrast.
   const primaryText = isAccented
     ? ({ type: 'hierarchical', style: 'primary' } as const)
     : '#FFFFFF';
@@ -96,7 +96,7 @@ const BerzerkNextUpWidgetLayout = (
           ]}
         >
           <Text modifiers={[font({ size: 9, weight: 'semibold' })]}>
-            {props.badge}
+            {isDone ? 'DONE' : props.badge}
           </Text>
         </Gauge>
       </VStack>
@@ -105,6 +105,24 @@ const BerzerkNextUpWidgetLayout = (
 
   if (family === 'accessoryRectangular') {
     const leadExercise = exercises[0];
+    const line1Left = isDone
+      ? 'DONE TODAY ✓'
+      : props.isDeload
+      ? 'DELOAD'
+      : props.isRestDay
+      ? 'RECOVERY'
+      : 'NEXT UP';
+    const line2 = isDone
+      ? doneDuration
+        ? `${props.title} · ${doneDuration}`
+        : props.title
+      : `${props.title} · ${props.dayLabel}`;
+    const line3 = isDone
+      ? tomorrowTag || doneSummary
+      : leadExercise
+      ? `${leadExercise.name} · ${leadExercise.restLabel}`
+      : `${props.exerciseCount} ex · ${props.totalWorkingSets} sets`;
+
     return (
       <VStack
         alignment="leading"
@@ -121,7 +139,7 @@ const BerzerkNextUpWidgetLayout = (
               foregroundStyle(accentText),
             ]}
           >
-            {props.isDeload ? 'DELOAD' : props.isRestDay ? 'RECOVERY' : 'NEXT UP'}
+            {line1Left}
           </Text>
           <Spacer />
           {weekTag ? (
@@ -142,7 +160,7 @@ const BerzerkNextUpWidgetLayout = (
             lineLimit(1),
           ]}
         >
-          {`${props.title} · ${props.dayLabel}`}
+          {line2}
         </Text>
 
         <Text
@@ -152,22 +170,30 @@ const BerzerkNextUpWidgetLayout = (
             lineLimit(1),
           ]}
         >
-          {leadExercise
-            ? `${leadExercise.name} · ${leadExercise.restLabel}`
-            : `${props.exerciseCount} ex · ${props.totalWorkingSets} sets`}
+          {line3}
         </Text>
       </VStack>
     );
   }
 
   if (family === 'systemSmall') {
-    const metaLine = props.isRestDay
+    const metaLine = isDone
+      ? doneSummary
+      : props.isRestDay
       ? 'Recovery day'
       : props.exerciseCount > 0
       ? `${props.exerciseCount} ex · ${props.totalWorkingSets} sets`
       : 'Open BERZERK';
+    const topSubLabel = isDone
+      ? doneDuration
+        ? `DONE TODAY · ${doneDuration}`
+        : 'DONE TODAY'
+      : props.dayLabel;
+    const footerLeft = isDone
+      ? tomorrowTag || `${cycleRatioLabel} cycle`
+      : `${cycleRatioLabel} cycle`;
+    const footerRight = isDone ? cycleRatioLabel : 'Open →';
 
-    // iOS WidgetKit only allows a single tap target on systemSmall, so tapping opens Home.
     return (
       <VStack
         alignment="leading"
@@ -208,16 +234,16 @@ const BerzerkNextUpWidgetLayout = (
         <VStack alignment="leading" spacing={2}>
           <Text
             modifiers={[
-              font({ size: 11, weight: 'semibold' }),
-              foregroundStyle(secondaryText),
+              font({ size: 10, weight: 'bold' }),
+              foregroundStyle(isDone ? accentText : secondaryText),
               lineLimit(1),
             ]}
           >
-            {props.dayLabel}
+            {topSubLabel}
           </Text>
           <Text
             modifiers={[
-              font({ size: 20, weight: 'heavy' }),
+              font({ size: 19, weight: 'heavy' }),
               foregroundStyle(primaryText),
               lineLimit(1),
             ]}
@@ -235,23 +261,24 @@ const BerzerkNextUpWidgetLayout = (
           </Text>
         </VStack>
 
-        <HStack alignment="center">
+        <HStack alignment="center" spacing={4}>
           <Text
             modifiers={[
-              font({ size: 11, weight: 'bold' }),
-              foregroundStyle(accentText),
+              font({ size: 10, weight: 'bold' }),
+              foregroundStyle(isDone ? secondaryText : accentText),
+              lineLimit(1),
             ]}
           >
-            {`${cycleRatioLabel} cycle`}
+            {footerLeft}
           </Text>
           <Spacer />
           <Text
             modifiers={[
-              font({ size: 11, weight: 'semibold' }),
-              foregroundStyle(primaryText),
+              font({ size: 10, weight: 'semibold' }),
+              foregroundStyle(isDone ? accentText : primaryText),
             ]}
           >
-            Open →
+            {footerRight}
           </Text>
         </HStack>
       </VStack>
@@ -263,12 +290,21 @@ const BerzerkNextUpWidgetLayout = (
       .slice(0, 2)
       .map((e) => e.name)
       .join(' · ');
-    const subtitleText =
-      previewNames ||
-      (props.isRestDay
-        ? 'Cycle complete · Optional Skip Rest'
-        : 'Tap Start to train');
+    const subtitleText = isDone
+      ? tomorrowTag
+        ? `${doneSummary} · ${tomorrowTag}`
+        : doneSummary
+      : previewNames ||
+        (props.isRestDay
+          ? 'Cycle complete · Optional Skip Rest'
+          : 'Open BERZERK to train');
     const rightHeader = weekTag ? `${cycleRatioLabel} · ${weekTag}` : `${cycleRatioLabel} cycle`;
+    const cardTopLabel = isDone
+      ? doneDuration
+        ? `DONE TODAY · ${doneDuration}`
+        : 'DONE TODAY'
+      : `${props.isRestDay ? 'RECOVERY' : 'NEXT UP'} · ${props.dayLabel}`;
+    const pillLabel = isDone ? 'Done ✓' : props.isRestDay ? 'Rest' : 'Open';
 
     return (
       <VStack
@@ -289,7 +325,18 @@ const BerzerkNextUpWidgetLayout = (
           >
             BERZERK
           </Text>
-          {props.isDeload ? (
+          {isDone ? (
+            <Text
+              modifiers={[
+                font({ size: 9, weight: 'heavy' }),
+                foregroundStyle(pillText),
+                padding({ horizontal: 6, vertical: 2 }),
+                background(pillBg, shapes.capsule()),
+              ]}
+            >
+              DONE ✓
+            </Text>
+          ) : props.isDeload ? (
             <Text
               modifiers={[
                 font({ size: 9, weight: 'heavy' }),
@@ -335,11 +382,11 @@ const BerzerkNextUpWidgetLayout = (
               <Text
                 modifiers={[
                   font({ size: 10, weight: 'bold' }),
-                  foregroundStyle(secondaryText),
+                  foregroundStyle(isDone ? accentText : secondaryText),
                   lineLimit(1),
                 ]}
               >
-                {`${props.isRestDay ? 'RECOVERY' : 'NEXT UP'} · ${props.dayLabel}`}
+                {cardTopLabel}
               </Text>
             </HStack>
 
@@ -366,18 +413,16 @@ const BerzerkNextUpWidgetLayout = (
 
           <Spacer />
 
-          <Link destination={startUrl}>
-            <Text
-              modifiers={[
-                font({ size: 12, weight: 'bold' }),
-                foregroundStyle(pillText),
-                padding({ horizontal: 12, vertical: 7 }),
-                background(pillBg, shapes.roundedRectangle({ cornerRadius: 10 })),
-              ]}
-            >
-              {props.isRestDay ? 'Rest' : 'Start'}
-            </Text>
-          </Link>
+          <Text
+            modifiers={[
+              font({ size: 12, weight: 'bold' }),
+              foregroundStyle(pillText),
+              padding({ horizontal: 12, vertical: 7 }),
+              background(pillBg, shapes.roundedRectangle({ cornerRadius: 10 })),
+            ]}
+          >
+            {pillLabel}
+          </Text>
         </HStack>
 
         <HStack alignment="center">
@@ -414,13 +459,27 @@ const BerzerkNextUpWidgetLayout = (
 
   // systemLarge (4x4) & fallback
   const visibleExercises = exercises.slice(0, 4);
-  const headerSubtitle = [
-    props.isDeload ? 'DELOAD' : props.isRestDay ? 'RECOVERY' : 'NEXT UP',
-    props.dayLabel,
-    weekTag,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const headerSubtitle = isDone
+    ? [
+        'DONE TODAY ✓',
+        doneDuration,
+        weekTag,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : [
+        props.isDeload ? 'DELOAD' : props.isRestDay ? 'RECOVERY' : 'NEXT UP',
+        props.dayLabel,
+        weekTag,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+  const headerBadgeText = isDone
+    ? doneSummary
+    : props.isRestDay
+    ? 'Rest Day'
+    : `${props.exerciseCount} ex · ${props.totalWorkingSets} sets`;
 
   return (
     <VStack
@@ -472,9 +531,7 @@ const BerzerkNextUpWidgetLayout = (
             ),
           ]}
         >
-          {props.isRestDay
-            ? 'Rest Day'
-            : `${props.exerciseCount} ex · ${props.totalWorkingSets} sets`}
+          {headerBadgeText}
         </Text>
       </HStack>
 
@@ -501,7 +558,7 @@ const BerzerkNextUpWidgetLayout = (
                   lineLimit(1),
                 ]}
               >
-                {`${idx + 1}. ${ex.name}`}
+                {isDone ? ex.name : `${idx + 1}. ${ex.name}`}
               </Text>
               <Text
                 modifiers={[
@@ -546,21 +603,19 @@ const BerzerkNextUpWidgetLayout = (
             lineLimit(1),
           ]}
         >
-          {`Cycle ${cycleRatioLabel}`}
+          {isDone && tomorrowTag ? `${tomorrowTag} · ${cycleRatioLabel}` : `Cycle ${cycleRatioLabel}`}
         </Text>
         <Spacer />
-        <Link destination={startUrl}>
-          <Text
-            modifiers={[
-              font({ size: 11, weight: 'bold' }),
-              foregroundStyle(pillText),
-              padding({ horizontal: 10, vertical: 5 }),
-              background(pillBg, shapes.capsule()),
-            ]}
-          >
-            {props.isRestDay ? 'Open BERZERK →' : 'Start Workout →'}
-          </Text>
-        </Link>
+        <Text
+          modifiers={[
+            font({ size: 11, weight: 'bold' }),
+            foregroundStyle(pillText),
+            padding({ horizontal: 10, vertical: 5 }),
+            background(pillBg, shapes.capsule()),
+          ]}
+        >
+          Open BERZERK →
+        </Text>
       </HStack>
     </VStack>
   );

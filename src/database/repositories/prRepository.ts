@@ -19,8 +19,7 @@ export interface ExercisePRHit {
 
 export const PRRepository = {
   getAll: async (): Promise<PersonalRecord[]> => {
-    const exercises = await ExerciseRepository.getAll();
-    const exMap = new Map(exercises.map((e) => [e.id, e.name]));
+    const exMap = await ExerciseRepository.getNameMap();
 
     if (Platform.OS === 'web') {
       const json = await AsyncStorage.getItem(WEB_STORAGE_KEYS.PRS);
