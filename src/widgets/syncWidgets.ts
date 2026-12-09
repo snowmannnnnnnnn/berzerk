@@ -23,7 +23,7 @@ function computeWeekLabel(
   todayStr?: string
 ): string {
   if (!startDate || !durationWeeks || durationWeeks <= 0) {
-    return durationWeeks && durationWeeks > 0 ? `Wk 1/${durationWeeks}` : 'BERZERK';
+    return durationWeeks && durationWeeks > 0 ? `Wk 1/${durationWeeks}` : '';
   }
 
   const start = parseLocalDate(startDate).getTime();

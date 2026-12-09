@@ -6,6 +6,7 @@ import {
   Spacer,
   Gauge,
   Circle,
+  Link,
 } from '@expo/ui/swift-ui';
 import {
   background,
@@ -15,6 +16,7 @@ import {
   frame,
   gaugeStyle,
   lineLimit,
+  opacity,
   padding,
   shapes,
   tint,
@@ -29,21 +31,55 @@ const BerzerkNextUpWidgetLayout = (
   'widget';
 
   const family = environment.widgetFamily || 'systemMedium';
+  const isAccented = Boolean(
+    environment.widgetRenderingMode && environment.widgetRenderingMode !== 'fullColor'
+  );
   const accent = props.accentHex || '#D7F36B';
-  const deepLink = props.deepLinkUrl || 'berzerk://home';
+  const homeUrl = 'berzerk://home';
+  const startUrl = props.isRestDay ? homeUrl : 'berzerk://start-next';
   const safeTotal = props.cycleTotal > 0 ? props.cycleTotal : 1;
   const cycleRatio = Math.max(0, Math.min(1, props.cycleCompleted / safeTotal));
   const cycleRatioLabel = `${props.cycleCompleted}/${props.cycleTotal}`;
   const exercises = props.exercises || [];
   const dots = props.cycleDots || [false, false, false, false, false, false, false];
   const dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  const weekTag =
+    props.weekLabel && props.weekLabel !== 'BERZERK' ? props.weekLabel : '';
+
+  // Adaptive styles so widgets stay crisp in both Full Color and iOS Clear/Tinted glass modes.
+  // In accented/vibrant modes, opaque hex backgrounds render as solid white masks; hierarchical
+  // fills render as translucent frosted layers that preserve text contrast.
+  const primaryText = isAccented
+    ? ({ type: 'hierarchical', style: 'primary' } as const)
+    : '#FFFFFF';
+  const secondaryText = isAccented
+    ? ({ type: 'hierarchical', style: 'secondary' } as const)
+    : '#9CA3AF';
+  const subtleText = isAccented
+    ? ({ type: 'hierarchical', style: 'secondary' } as const)
+    : '#C7CDD6';
+  const accentText = isAccented
+    ? ({ type: 'hierarchical', style: 'primary' } as const)
+    : accent;
+  const cardBg = isAccented
+    ? ({ type: 'hierarchical', style: 'quinary' } as const)
+    : '#23262E';
+  const pillBg = isAccented
+    ? ({ type: 'hierarchical', style: 'tertiary' } as const)
+    : accent;
+  const pillText = isAccented
+    ? ({ type: 'hierarchical', style: 'primary' } as const)
+    : '#0E0F12';
+  const subtlePillBg = isAccented
+    ? ({ type: 'hierarchical', style: 'quaternary' } as const)
+    : '#16181F';
 
   if (family === 'accessoryCircular') {
     return (
       <VStack
         alignment="center"
         spacing={2}
-        modifiers={[widgetURL(deepLink)]}
+        modifiers={[widgetURL(homeUrl)]}
       >
         <Gauge
           value={cycleRatio}
@@ -75,27 +111,29 @@ const BerzerkNextUpWidgetLayout = (
         spacing={2}
         modifiers={[
           frame({ maxWidth: 400, alignment: 'leading' }),
-          widgetURL(deepLink),
+          widgetURL(homeUrl),
         ]}
       >
         <HStack spacing={4}>
           <Text
             modifiers={[
               font({ size: 10, weight: 'heavy' }),
-              foregroundStyle(accent),
+              foregroundStyle(accentText),
             ]}
           >
             {props.isDeload ? 'DELOAD' : props.isRestDay ? 'RECOVERY' : 'NEXT UP'}
           </Text>
           <Spacer />
-          <Text
-            modifiers={[
-              font({ size: 10, weight: 'semibold' }),
-              foregroundStyle('#9CA3AF'),
-            ]}
-          >
-            {props.weekLabel}
-          </Text>
+          {weekTag ? (
+            <Text
+              modifiers={[
+                font({ size: 10, weight: 'semibold' }),
+                foregroundStyle(secondaryText),
+              ]}
+            >
+              {weekTag}
+            </Text>
+          ) : null}
         </HStack>
 
         <Text
@@ -110,7 +148,7 @@ const BerzerkNextUpWidgetLayout = (
         <Text
           modifiers={[
             font({ size: 11, weight: 'medium' }),
-            foregroundStyle('#D1D5DB'),
+            foregroundStyle(subtleText),
             lineLimit(1),
           ]}
         >
@@ -129,6 +167,7 @@ const BerzerkNextUpWidgetLayout = (
       ? `${props.exerciseCount} ex · ${props.totalWorkingSets} sets`
       : 'Open BERZERK';
 
+    // iOS WidgetKit only allows a single tap target on systemSmall, so tapping opens Home.
     return (
       <VStack
         alignment="leading"
@@ -136,30 +175,32 @@ const BerzerkNextUpWidgetLayout = (
         modifiers={[
           padding({ all: 14 }),
           containerBackground('#16181F', 'widget'),
-          widgetURL(deepLink),
+          widgetURL(homeUrl),
         ]}
       >
         <HStack alignment="center">
           <Text
             modifiers={[
               font({ size: 10, weight: 'heavy' }),
-              foregroundStyle('#0E0F12'),
+              foregroundStyle(pillText),
               padding({ horizontal: 8, vertical: 3 }),
-              background(accent, shapes.capsule()),
+              background(pillBg, shapes.capsule()),
             ]}
           >
             {props.badge}
           </Text>
           <Spacer />
-          <Text
-            modifiers={[
-              font({ size: 11, weight: 'semibold' }),
-              foregroundStyle('#9CA3AF'),
-              lineLimit(1),
-            ]}
-          >
-            {props.weekLabel}
-          </Text>
+          {weekTag ? (
+            <Text
+              modifiers={[
+                font({ size: 11, weight: 'semibold' }),
+                foregroundStyle(secondaryText),
+                lineLimit(1),
+              ]}
+            >
+              {weekTag}
+            </Text>
+          ) : null}
         </HStack>
 
         <Spacer />
@@ -168,7 +209,7 @@ const BerzerkNextUpWidgetLayout = (
           <Text
             modifiers={[
               font({ size: 11, weight: 'semibold' }),
-              foregroundStyle('#9CA3AF'),
+              foregroundStyle(secondaryText),
               lineLimit(1),
             ]}
           >
@@ -177,7 +218,7 @@ const BerzerkNextUpWidgetLayout = (
           <Text
             modifiers={[
               font({ size: 20, weight: 'heavy' }),
-              foregroundStyle('#FFFFFF'),
+              foregroundStyle(primaryText),
               lineLimit(1),
             ]}
           >
@@ -186,7 +227,7 @@ const BerzerkNextUpWidgetLayout = (
           <Text
             modifiers={[
               font({ size: 11, weight: 'medium' }),
-              foregroundStyle('#C7CDD6'),
+              foregroundStyle(subtleText),
               lineLimit(1),
             ]}
           >
@@ -198,7 +239,7 @@ const BerzerkNextUpWidgetLayout = (
           <Text
             modifiers={[
               font({ size: 11, weight: 'bold' }),
-              foregroundStyle(accent),
+              foregroundStyle(accentText),
             ]}
           >
             {`${cycleRatioLabel} cycle`}
@@ -207,10 +248,10 @@ const BerzerkNextUpWidgetLayout = (
           <Text
             modifiers={[
               font({ size: 11, weight: 'semibold' }),
-              foregroundStyle('#FFFFFF'),
+              foregroundStyle(primaryText),
             ]}
           >
-            {props.isRestDay ? 'View →' : 'Start →'}
+            Open →
           </Text>
         </HStack>
       </VStack>
@@ -226,7 +267,8 @@ const BerzerkNextUpWidgetLayout = (
       previewNames ||
       (props.isRestDay
         ? 'Cycle complete · Optional Skip Rest'
-        : 'Tap Start to open BERZERK');
+        : 'Tap Start to train');
+    const rightHeader = weekTag ? `${cycleRatioLabel} · ${weekTag}` : `${cycleRatioLabel} cycle`;
 
     return (
       <VStack
@@ -235,14 +277,14 @@ const BerzerkNextUpWidgetLayout = (
         modifiers={[
           padding({ all: 14 }),
           containerBackground('#16181F', 'widget'),
-          widgetURL(deepLink),
+          widgetURL(homeUrl),
         ]}
       >
         <HStack alignment="center" spacing={6}>
           <Text
             modifiers={[
               font({ size: 11, weight: 'heavy' }),
-              foregroundStyle('#FFFFFF'),
+              foregroundStyle(primaryText),
             ]}
           >
             BERZERK
@@ -251,9 +293,12 @@ const BerzerkNextUpWidgetLayout = (
             <Text
               modifiers={[
                 font({ size: 9, weight: 'heavy' }),
-                foregroundStyle('#0E0F12'),
+                foregroundStyle(isAccented ? primaryText : '#0E0F12'),
                 padding({ horizontal: 6, vertical: 2 }),
-                background('#9ED8F5', shapes.capsule()),
+                background(
+                  isAccented ? ({ type: 'hierarchical', style: 'tertiary' } as const) : '#9ED8F5',
+                  shapes.capsule()
+                ),
               ]}
             >
               DELOAD
@@ -263,11 +308,11 @@ const BerzerkNextUpWidgetLayout = (
           <Text
             modifiers={[
               font({ size: 11, weight: 'semibold' }),
-              foregroundStyle('#9CA3AF'),
+              foregroundStyle(secondaryText),
               lineLimit(1),
             ]}
           >
-            {`${cycleRatioLabel} · ${props.weekLabel}`}
+            {rightHeader}
           </Text>
         </HStack>
 
@@ -276,7 +321,7 @@ const BerzerkNextUpWidgetLayout = (
           spacing={10}
           modifiers={[
             padding({ horizontal: 12, vertical: 10 }),
-            background('#23262E', shapes.roundedRectangle({ cornerRadius: 14 })),
+            background(cardBg, shapes.roundedRectangle({ cornerRadius: 14 })),
           ]}
         >
           <VStack alignment="leading" spacing={3}>
@@ -284,13 +329,13 @@ const BerzerkNextUpWidgetLayout = (
               <Circle
                 modifiers={[
                   frame({ width: 7, height: 7 }),
-                  foregroundStyle(accent),
+                  foregroundStyle(accentText),
                 ]}
               />
               <Text
                 modifiers={[
                   font({ size: 10, weight: 'bold' }),
-                  foregroundStyle('#9CA3AF'),
+                  foregroundStyle(secondaryText),
                   lineLimit(1),
                 ]}
               >
@@ -301,7 +346,7 @@ const BerzerkNextUpWidgetLayout = (
             <Text
               modifiers={[
                 font({ size: 17, weight: 'heavy' }),
-                foregroundStyle('#FFFFFF'),
+                foregroundStyle(primaryText),
                 lineLimit(1),
               ]}
             >
@@ -311,7 +356,7 @@ const BerzerkNextUpWidgetLayout = (
             <Text
               modifiers={[
                 font({ size: 11, weight: 'medium' }),
-                foregroundStyle('#C7CDD6'),
+                foregroundStyle(subtleText),
                 lineLimit(1),
               ]}
             >
@@ -321,16 +366,18 @@ const BerzerkNextUpWidgetLayout = (
 
           <Spacer />
 
-          <Text
-            modifiers={[
-              font({ size: 12, weight: 'bold' }),
-              foregroundStyle('#0E0F12'),
-              padding({ horizontal: 12, vertical: 7 }),
-              background(accent, shapes.roundedRectangle({ cornerRadius: 10 })),
-            ]}
-          >
-            {props.isRestDay ? 'Rest' : 'Start'}
-          </Text>
+          <Link destination={startUrl}>
+            <Text
+              modifiers={[
+                font({ size: 12, weight: 'bold' }),
+                foregroundStyle(pillText),
+                padding({ horizontal: 12, vertical: 7 }),
+                background(pillBg, shapes.roundedRectangle({ cornerRadius: 10 })),
+              ]}
+            >
+              {props.isRestDay ? 'Rest' : 'Start'}
+            </Text>
+          </Link>
         </HStack>
 
         <HStack alignment="center">
@@ -341,13 +388,17 @@ const BerzerkNextUpWidgetLayout = (
                 <Circle
                   modifiers={[
                     frame({ width: 8, height: 8 }),
-                    foregroundStyle(done ? accent : '#343946'),
+                    foregroundStyle(
+                      done ? accentText : isAccented ? primaryText : '#343946'
+                    ),
+                    opacity(done ? 1 : isAccented ? 0.28 : 1),
                   ]}
                 />
                 <Text
                   modifiers={[
                     font({ size: 10, weight: 'semibold' }),
-                    foregroundStyle(done ? '#F4F5F7' : '#9CA3AF'),
+                    foregroundStyle(done ? primaryText : secondaryText),
+                    opacity(done ? 1 : 0.72),
                   ]}
                 >
                   {lbl}
@@ -363,6 +414,13 @@ const BerzerkNextUpWidgetLayout = (
 
   // systemLarge (4x4) & fallback
   const visibleExercises = exercises.slice(0, 4);
+  const headerSubtitle = [
+    props.isDeload ? 'DELOAD' : props.isRestDay ? 'RECOVERY' : 'NEXT UP',
+    props.dayLabel,
+    weekTag,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <VStack
@@ -370,30 +428,32 @@ const BerzerkNextUpWidgetLayout = (
       spacing={0}
       modifiers={[
         containerBackground('#16181F', 'widget'),
-        widgetURL(deepLink),
+        widgetURL(homeUrl),
       ]}
     >
       <HStack
         alignment="center"
         modifiers={[
           padding({ horizontal: 16, vertical: 13 }),
-          background(accent),
+          background(
+            isAccented ? ({ type: 'hierarchical', style: 'quaternary' } as const) : accent
+          ),
         ]}
       >
         <VStack alignment="leading" spacing={2}>
           <Text
             modifiers={[
               font({ size: 10, weight: 'heavy' }),
-              foregroundStyle('#0E0F12'),
+              foregroundStyle(isAccented ? secondaryText : '#0E0F12'),
               lineLimit(1),
             ]}
           >
-            {`${props.isDeload ? 'DELOAD' : props.isRestDay ? 'RECOVERY' : 'NEXT UP'} · ${props.dayLabel} · ${props.weekLabel}`}
+            {headerSubtitle}
           </Text>
           <Text
             modifiers={[
               font({ size: 22, weight: 'heavy' }),
-              foregroundStyle('#0E0F12'),
+              foregroundStyle(isAccented ? primaryText : '#0E0F12'),
               lineLimit(1),
             ]}
           >
@@ -404,9 +464,12 @@ const BerzerkNextUpWidgetLayout = (
         <Text
           modifiers={[
             font({ size: 11, weight: 'bold' }),
-            foregroundStyle('#FFFFFF'),
+            foregroundStyle(primaryText),
             padding({ horizontal: 10, vertical: 5 }),
-            background('#0E0F12', shapes.capsule()),
+            background(
+              isAccented ? ({ type: 'hierarchical', style: 'tertiary' } as const) : '#0E0F12',
+              shapes.capsule()
+            ),
           ]}
         >
           {props.isRestDay
@@ -427,14 +490,14 @@ const BerzerkNextUpWidgetLayout = (
             spacing={8}
             modifiers={[
               padding({ horizontal: 12, vertical: 8 }),
-              background('#23262E', shapes.roundedRectangle({ cornerRadius: 12 })),
+              background(cardBg, shapes.roundedRectangle({ cornerRadius: 12 })),
             ]}
           >
             <VStack alignment="leading" spacing={2}>
               <Text
                 modifiers={[
                   font({ size: 12, weight: 'bold' }),
-                  foregroundStyle('#FFFFFF'),
+                  foregroundStyle(primaryText),
                   lineLimit(1),
                 ]}
               >
@@ -443,7 +506,7 @@ const BerzerkNextUpWidgetLayout = (
               <Text
                 modifiers={[
                   font({ size: 11, weight: 'medium' }),
-                  foregroundStyle('#9CA3AF'),
+                  foregroundStyle(secondaryText),
                   lineLimit(1),
                 ]}
               >
@@ -454,9 +517,9 @@ const BerzerkNextUpWidgetLayout = (
             <Text
               modifiers={[
                 font({ size: 11, weight: 'bold' }),
-                foregroundStyle(accent),
+                foregroundStyle(accentText),
                 padding({ horizontal: 8, vertical: 4 }),
-                background('#16181F', shapes.capsule()),
+                background(subtlePillBg, shapes.capsule()),
               ]}
             >
               {ex.restLabel}
@@ -471,27 +534,33 @@ const BerzerkNextUpWidgetLayout = (
         alignment="center"
         modifiers={[
           padding({ horizontal: 16, vertical: 10 }),
-          background('#12141A'),
+          background(
+            isAccented ? ({ type: 'hierarchical', style: 'quinary' } as const) : '#12141A'
+          ),
         ]}
       >
         <Text
           modifiers={[
             font({ size: 11, weight: 'medium' }),
-            foregroundStyle('#9CA3AF'),
+            foregroundStyle(secondaryText),
             lineLimit(1),
           ]}
         >
-          {`Cycle ${cycleRatioLabel} · Tap to ${props.isRestDay ? 'open' : 'train'}`}
+          {`Cycle ${cycleRatioLabel}`}
         </Text>
         <Spacer />
-        <Text
-          modifiers={[
-            font({ size: 11, weight: 'bold' }),
-            foregroundStyle(accent),
-          ]}
-        >
-          {props.isRestDay ? 'Open BERZERK →' : 'Start Workout →'}
-        </Text>
+        <Link destination={startUrl}>
+          <Text
+            modifiers={[
+              font({ size: 11, weight: 'bold' }),
+              foregroundStyle(pillText),
+              padding({ horizontal: 10, vertical: 5 }),
+              background(pillBg, shapes.capsule()),
+            ]}
+          >
+            {props.isRestDay ? 'Open BERZERK →' : 'Start Workout →'}
+          </Text>
+        </Link>
       </HStack>
     </VStack>
   );
