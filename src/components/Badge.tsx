@@ -1,6 +1,7 @@
 import React from 'react';
-import { View, Text, StyleSheet, ViewStyle } from 'react-native';
-import { Colors } from '../theme/colors';
+import { View, Text, ViewStyle } from 'react-native';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { SetType } from '../types';
 
 interface BadgeProps {
@@ -11,6 +12,7 @@ interface BadgeProps {
 }
 
 export const Badge: React.FC<BadgeProps> = ({ label, variant = 'secondary', size = 'sm', style }) => {
+  const styles = useThemedStyles(createStyles);
   return (
     <View style={[styles.badge, styles[variant], styles[`size_${size}`], style]}>
       <Text style={[styles.text, styles[`text_${variant}`], styles[`textSize_${size}`]]}>{label}</Text>
@@ -19,6 +21,8 @@ export const Badge: React.FC<BadgeProps> = ({ label, variant = 'secondary', size
 };
 
 export const SetTypeBadge: React.FC<{ type: SetType; size?: 'sm' | 'md' }> = ({ type, size = 'sm' }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const configMap: Record<SetType, { label: string; color: string; bg: string }> = {
     W: { label: 'WARMUP', color: Colors.warmupBadge, bg: 'rgba(255, 159, 10, 0.15)' },
     N: { label: 'NORMAL', color: Colors.normalBadge, bg: 'rgba(10, 132, 255, 0.15)' },
@@ -35,12 +39,12 @@ export const SetTypeBadge: React.FC<{ type: SetType; size?: 'sm' | 'md' }> = ({ 
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) => ({
   badge: {
     borderRadius: 6,
-    alignSelf: 'flex-start',
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignSelf: 'flex-start' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
   },
   primary: {
     backgroundColor: Colors.primarySoft,
@@ -81,7 +85,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   text: {
-    fontWeight: '700',
+    fontWeight: '700' as const,
     letterSpacing: 0.2,
   },
   text_primary: {
@@ -112,8 +116,8 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
   },
   setTagSize_sm: {
     width: 22,
@@ -125,6 +129,6 @@ const styles = StyleSheet.create({
   },
   setTagText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontWeight: '800' as const,
   },
 });

@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
 import { Timer, X, Plus, Minus, Play, Square } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getNestedRadius } from '../theme/radius';
 import { GlassSurface } from './GlassSurface';
 import { formatCountdown, formatRestShort } from '../utils/restRules';
@@ -29,6 +30,8 @@ export const RestTimerModal: React.FC<RestTimerModalProps> = ({
   onAdjust,
   onStop,
 }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const isRunning = remaining !== null && remaining > 0;
   const isDone = remaining === 0;
   const displaySec = remaining !== null ? remaining : defaultSeconds;
@@ -112,7 +115,8 @@ export const RestTimerModal: React.FC<RestTimerModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.85)',

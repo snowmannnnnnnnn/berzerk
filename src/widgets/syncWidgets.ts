@@ -5,7 +5,15 @@ import { ExerciseRepository } from '../database/repositories/exerciseRepository'
 import { PlanRepository } from '../database/repositories/planRepository';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
-import { Colors } from '../theme/colors';
+import { PRRepository } from '../database/repositories/prRepository';
+import { BodyMetricRepository } from '../database/repositories/bodyMetricRepository';
+import { SettingsRepository } from '../database/repositories/settingsRepository';
+import {
+  DEFAULT_PALETTE_ID,
+  getPaletteById,
+  PaletteId,
+  ThemeColors,
+} from '../theme/palettes';
 import {
   addDays,
   getTodayDateString,
@@ -14,12 +22,32 @@ import {
   toLocalDateString,
 } from '../utils/dateUtils';
 import { formatVolume } from '../utils/prCalculator';
-import { formatRestShort } from '../utils/restRules';
+import { estimateRoutineMinutes, formatRestShort } from '../utils/restRules';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
-import { getWeekdayKey, hasWeeklySchedule, projectScheduleForDate } from '../utils/scheduleProjection';
+import {
+  DateOverrides,
+  getWeekdayKey,
+  hasWeeklySchedule,
+  projectScheduleForDate,
+  resolveEffectiveSlotForDate,
+} from '../utils/scheduleProjection';
 import { BerzerkWidgetSnapshot, WidgetExercisePreview } from './widgetTypes';
 import { Routine, RoutineExercise, WorkoutLog } from '../types';
 import { WeeklySchedule } from '../plan/planTypes';
+
+interface SharedWidgetMetrics {
+  weeklyVolumeLabel: string;
+  weeklyVolumeDeltaLabel: string;
+  weeklyVolumeDeltaPos: boolean;
+  streakLabel: string;
+  latestPrTitle: string;
+  latestPrValue: string;
+  fourthTileLabel: string;
+  fourthTileValue: string;
+  fourthTileSub: string;
+  weekSplitLabels: string[];
+  themeColors: ThemeColors;
+}
 
 function computeWeekLabel(
   startDate?: string,
@@ -87,6 +115,67 @@ function buildRoutinePreviews(
   return { previews, totalWorkingSets };
 }
 
+function shortenSplitTag(name: string): string {
+  const grp = getGroupName(name);
+  if (grp.length <= 5) return grp;
+  return grp.slice(0, 4);
+}
+
+function buildWeekSplitLabels(params: {
+  weekDays: { dateString: string }[];
+  weekLogsByDate: Map<string, WorkoutLog[]>;
+  todayStr: string;
+  cycle: string[];
+  pointer: number;
+  weeklySchedule: WeeklySchedule | null;
+  dateOverrides: DateOverrides;
+  routineMap: Map<string, Routine>;
+}): string[] {
+  const {
+    weekDays,
+    weekLogsByDate,
+    todayStr,
+    cycle,
+    pointer,
+    weeklySchedule,
+    dateOverrides,
+    routineMap,
+  } = params;
+
+  return weekDays.map((day) => {
+    const logs = weekLogsByDate.get(day.dateString);
+    if (logs && logs.length > 0) {
+      return shortenSplitTag(logs[0].name);
+    }
+    const slot = resolveEffectiveSlotForDate({
+      targetDate: day.dateString,
+      todayStr,
+      cycle,
+      pointer,
+      weeklySchedule,
+      dateOverrides,
+    });
+    if (!slot || slot === 'rest') return 'Rest';
+    const r = routineMap.get(slot);
+    return r ? shortenSplitTag(r.name) : 'Lift';
+  });
+}
+
+function computeWeeklyStreak(weeklyTrend: { date: string; value: number }[]): number {
+  let streak = 0;
+  for (let i = weeklyTrend.length - 1; i >= 0; i--) {
+    if (weeklyTrend[i].value > 0) {
+      streak += 1;
+    } else if (i === weeklyTrend.length - 1) {
+      // Current week might not have a lift yet; check consecutive prior weeks
+      continue;
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
 function buildWorkoutOrRestSnapshot(params: {
   targetDateStr: string;
   nextUp: NextUpResult;
@@ -99,6 +188,7 @@ function buildWorkoutOrRestSnapshot(params: {
   weekLabel: string;
   isDeload: boolean;
   exerciseNameMap: Map<string, string>;
+  metrics: SharedWidgetMetrics;
 }): BerzerkWidgetSnapshot {
   const {
     targetDateStr,
@@ -112,8 +202,10 @@ function buildWorkoutOrRestSnapshot(params: {
     weekLabel,
     isDeload,
     exerciseNameMap,
+    metrics,
   } = params;
 
+  const { themeColors } = metrics;
   const pinnedLabel = hasWeeklySchedule(weeklySchedule)
     ? getWeekdayKey(targetDateStr).toUpperCase()
     : null;
@@ -127,7 +219,7 @@ function buildWorkoutOrRestSnapshot(params: {
       dayLabel: pinnedLabel || (nextUp ? `DAY ${nextUp.pointer + 1}` : 'REST'),
       title: 'REST DAY',
       badge: 'REST',
-      accentHex: Colors.sky,
+      accentHex: themeColors.sky,
       weekLabel,
       cycleCompleted: completedInCycle,
       cycleTotal,
@@ -137,7 +229,19 @@ function buildWorkoutOrRestSnapshot(params: {
       isCompletedToday: false,
       completedSummary: '',
       completedDurationLabel: '',
-      tomorrowLabel: '',
+      tomorrowLabel: `Up next: ${nextName}`,
+      tomorrowShortLabel: `Next: ${nextName}`,
+      sessionMetaLabel: `Recovery day · Next: ${nextName}`,
+      weeklyVolumeLabel: metrics.weeklyVolumeLabel,
+      weeklyVolumeDeltaLabel: metrics.weeklyVolumeDeltaLabel,
+      weeklyVolumeDeltaPos: metrics.weeklyVolumeDeltaPos,
+      streakLabel: metrics.streakLabel,
+      latestPrTitle: metrics.latestPrTitle,
+      latestPrValue: metrics.latestPrValue,
+      fourthTileLabel: metrics.fourthTileLabel,
+      fourthTileValue: metrics.fourthTileValue,
+      fourthTileSub: metrics.fourthTileSub,
+      weekSplitLabels: metrics.weekSplitLabels,
       exerciseCount: 0,
       totalWorkingSets: 0,
       exercises: [
@@ -163,7 +267,7 @@ function buildWorkoutOrRestSnapshot(params: {
       dayLabel: 'NO PLAN',
       title: 'NO ACTIVE PLAN',
       badge: 'PLAN',
-      accentHex: Colors.primary,
+      accentHex: themeColors.primary,
       weekLabel,
       cycleCompleted: 0,
       cycleTotal,
@@ -174,6 +278,18 @@ function buildWorkoutOrRestSnapshot(params: {
       completedSummary: '',
       completedDurationLabel: '',
       tomorrowLabel: '',
+      tomorrowShortLabel: '',
+      sessionMetaLabel: 'Import a .plan.json routine in Settings',
+      weeklyVolumeLabel: metrics.weeklyVolumeLabel,
+      weeklyVolumeDeltaLabel: metrics.weeklyVolumeDeltaLabel,
+      weeklyVolumeDeltaPos: metrics.weeklyVolumeDeltaPos,
+      streakLabel: metrics.streakLabel,
+      latestPrTitle: metrics.latestPrTitle,
+      latestPrValue: metrics.latestPrValue,
+      fourthTileLabel: metrics.fourthTileLabel,
+      fourthTileValue: metrics.fourthTileValue,
+      fourthTileSub: metrics.fourthTileSub,
+      weekSplitLabels: metrics.weekSplitLabels,
       exerciseCount: 0,
       totalWorkingSets: 0,
       exercises: [
@@ -189,14 +305,16 @@ function buildWorkoutOrRestSnapshot(params: {
   }
 
   const group = getGroupName(routine.name);
-  const grpStyle = getGroupStyle(group);
+  const grpStyle = getGroupStyle(group, themeColors);
   const { previews, totalWorkingSets } = buildRoutinePreviews(routine, exerciseNameMap);
+  const exCount = (routine.exercises || []).length;
+  const estMins = estimateRoutineMinutes(routine);
 
   return {
     dayLabel: pinnedLabel || (nextUp ? `DAY ${nextUp.pointer + 1}` : 'NEXT'),
     title: routine.name.toUpperCase(),
     badge: isDeload ? 'DELOAD' : group.toUpperCase(),
-    accentHex: isDeload ? Colors.sky : grpStyle.color,
+    accentHex: isDeload ? themeColors.sky : grpStyle.color,
     weekLabel,
     cycleCompleted: completedInCycle,
     cycleTotal,
@@ -207,7 +325,19 @@ function buildWorkoutOrRestSnapshot(params: {
     completedSummary: '',
     completedDurationLabel: '',
     tomorrowLabel: '',
-    exerciseCount: (routine.exercises || []).length,
+    tomorrowShortLabel: '',
+    sessionMetaLabel: `${exCount} ex · ${totalWorkingSets} sets · ~${estMins}m`,
+    weeklyVolumeLabel: metrics.weeklyVolumeLabel,
+    weeklyVolumeDeltaLabel: metrics.weeklyVolumeDeltaLabel,
+    weeklyVolumeDeltaPos: metrics.weeklyVolumeDeltaPos,
+    streakLabel: metrics.streakLabel,
+    latestPrTitle: metrics.latestPrTitle,
+    latestPrValue: metrics.latestPrValue,
+    fourthTileLabel: metrics.fourthTileLabel,
+    fourthTileValue: metrics.fourthTileValue,
+    fourthTileSub: metrics.fourthTileSub,
+    weekSplitLabels: metrics.weekSplitLabels,
+    exerciseCount: exCount,
     totalWorkingSets,
     exercises: previews.slice(0, 4),
     routineId: routine.id,
@@ -225,6 +355,7 @@ function buildCompletedTodaySnapshot(params: {
   weekLabel: string;
   isDeload: boolean;
   exerciseNameMap: Map<string, string>;
+  metrics: SharedWidgetMetrics;
 }): BerzerkWidgetSnapshot {
   const {
     todayLogs,
@@ -236,8 +367,10 @@ function buildCompletedTodaySnapshot(params: {
     weekLabel,
     isDeload,
     exerciseNameMap,
+    metrics,
   } = params;
 
+  const { themeColors } = metrics;
   const primaryLog = todayLogs[0];
   const totalVol = todayLogs.reduce((acc, l) => acc + (l.totalVolume || 0), 0);
   const totalSets = todayLogs.reduce((acc, l) => acc + (l.totalSets || 0), 0);
@@ -249,19 +382,24 @@ function buildCompletedTodaySnapshot(params: {
     totalPrs > 0
       ? `${volStr} · ${totalPrs} PR${totalPrs === 1 ? '' : 's'}`
       : `${volStr} · ${totalSets} set${totalSets === 1 ? '' : 's'}`;
-  const completedDurationLabel = totalMins > 0 ? `${totalMins} min` : '';
+  const completedDurationLabel = totalMins > 0 ? `${totalMins}m` : '';
 
   const tomorrowLabel = tomorrowRoutine
     ? `Tomorrow: ${tomorrowRoutine.name}`
     : tomorrowIsRest
     ? 'Tomorrow: Rest Day'
     : 'Cycle updated';
+  const tomorrowShortLabel = tomorrowRoutine
+    ? `Next: ${tomorrowRoutine.name}`
+    : tomorrowIsRest
+    ? 'Next: Rest'
+    : 'Cycle synced';
 
   const summaryRows: WidgetExercisePreview[] = [
     {
       name: `Session Complete · ${primaryLog.name}`,
       detail: `${volStr} volume · ${totalSets} working sets${totalPrs > 0 ? ` · ${totalPrs} PR${totalPrs === 1 ? '' : 's'}` : ''}`,
-      restLabel: completedDurationLabel || 'Done ✓',
+      restLabel: completedDurationLabel || 'Done',
     },
   ];
 
@@ -286,8 +424,8 @@ function buildCompletedTodaySnapshot(params: {
   return {
     dayLabel: 'DONE TODAY',
     title: primaryLog.name.toUpperCase(),
-    badge: 'DONE ✓',
-    accentHex: Colors.success,
+    badge: 'DONE',
+    accentHex: themeColors.success,
     weekLabel,
     cycleCompleted: Math.min(cycleTotal, completedInCycle),
     cycleTotal,
@@ -298,6 +436,18 @@ function buildCompletedTodaySnapshot(params: {
     completedSummary,
     completedDurationLabel,
     tomorrowLabel,
+    tomorrowShortLabel,
+    sessionMetaLabel: `${completedSummary} · ${tomorrowShortLabel}`,
+    weeklyVolumeLabel: metrics.weeklyVolumeLabel,
+    weeklyVolumeDeltaLabel: metrics.weeklyVolumeDeltaLabel,
+    weeklyVolumeDeltaPos: metrics.weeklyVolumeDeltaPos,
+    streakLabel: metrics.streakLabel,
+    latestPrTitle: metrics.latestPrTitle,
+    latestPrValue: metrics.latestPrValue,
+    fourthTileLabel: metrics.fourthTileLabel,
+    fourthTileValue: metrics.fourthTileValue,
+    fourthTileSub: metrics.fourthTileSub,
+    weekSplitLabels: metrics.weekSplitLabels,
     exerciseCount: todayLogs.length,
     totalWorkingSets: totalSets,
     exercises: summaryRows.slice(0, 4),
@@ -320,6 +470,7 @@ export async function buildWidgetTimeline(): Promise<{
     cycle,
     pointer,
     weeklySchedule,
+    dateOverrides,
     activeDeload,
     tomorrowDeload,
     activePlan,
@@ -327,11 +478,16 @@ export async function buildWidgetTimeline(): Promise<{
     weekLogs,
     todayLogs,
     allRoutines,
+    volumeStats,
+    prs,
+    bodyMetricsRolling,
+    savedPaletteId,
   ] = await Promise.all([
     CycleRepository.getNextUp(),
     CycleRepository.getCycle(),
     CycleRepository.getPointer(),
     CycleRepository.getWeeklySchedule(),
+    CycleRepository.getDateOverrides(),
     CycleRepository.getActiveDeload(todayStr),
     CycleRepository.getActiveDeload(tomorrowStr),
     PlanRepository.getActivePlan(),
@@ -339,22 +495,91 @@ export async function buildWidgetTimeline(): Promise<{
     WorkoutLogRepository.getLogsBetween(weekDays[0].dateString, weekDays[6].dateString),
     WorkoutLogRepository.getLogsForDate(todayStr),
     RoutineRepository.getAll(false),
+    WorkoutLogRepository.getVolumeStats(),
+    PRRepository.getAll(),
+    BodyMetricRepository.getRollingAverages(),
+    SettingsRepository.get('theme.paletteId'),
   ]);
 
+  // Always use the dark variant of the user's selected palette so accents pop on dark WidgetKit cards
+  const palette = getPaletteById((savedPaletteId as PaletteId) || DEFAULT_PALETTE_ID);
+  const themeColors = palette.dark;
+
   const routineMap = new Map(allRoutines.map((r) => [r.id, r]));
-  const loggedDates = new Set(
-    weekLogs.map((l) => toLocalDateString(new Date(l.startTime)))
-  );
-  const cycleDots = weekDays.map((day) => loggedDates.has(day.dateString));
+  const weekLogsByDate = new Map<string, WorkoutLog[]>();
+  for (const l of weekLogs) {
+    const ds = toLocalDateString(new Date(l.startTime));
+    const arr = weekLogsByDate.get(ds) || [];
+    arr.push(l);
+    weekLogsByDate.set(ds, arr);
+  }
+  const cycleDots = weekDays.map((day) => (weekLogsByDate.get(day.dateString)?.length || 0) > 0);
+  const weekSplitLabels = buildWeekSplitLabels({
+    weekDays,
+    weekLogsByDate,
+    todayStr,
+    cycle,
+    pointer,
+    weeklySchedule,
+    dateOverrides,
+    routineMap,
+  });
 
   const workoutSlotsTotal = Math.max(1, cycle.filter((slot) => slot !== 'rest').length || 6);
-  const activePointer = nextUp ? nextUp.pointer : pointer;
-  let completedInCycle = 0;
-  for (let i = 0; i < Math.min(activePointer, cycle.length); i++) {
-    if (cycle[i] !== 'rest') {
-      completedInCycle += 1;
-    }
-  }
+  const completedThisWeek = cycleDots.filter(Boolean).length;
+
+  // Weekly volume & delta
+  const weeklyVolumeLabel = formatCompactVolume(volumeStats.thisWeekVolume || 0);
+  const deltaPct = volumeStats.weekDeltaPercent;
+  const weeklyVolumeDeltaPos = deltaPct === null ? true : deltaPct >= 0;
+  const weeklyVolumeDeltaLabel =
+    deltaPct === null
+      ? 'This week'
+      : `${deltaPct >= 0 ? '+' : ''}${Math.round(deltaPct)}% vs last wk`;
+
+  // Streak
+  const streakWeeks = computeWeeklyStreak(volumeStats.weeklyTrend || []);
+  const streakLabel =
+    streakWeeks >= 2
+      ? `${streakWeeks}-wk streak`
+      : completedThisWeek > 0
+      ? `${completedThisWeek} lift${completedThisWeek === 1 ? '' : 's'} this wk`
+      : 'Start this week';
+
+  // Latest PR (fallback to all-time volume if no PRs recorded yet)
+  const latestPr = prs.find((p) => p.prType === 'best_1rm') || prs[0] || null;
+  const latestPrTitle = latestPr
+    ? latestPr.exerciseName || 'Personal Record'
+    : 'All-time volume';
+  const latestPrValue = latestPr
+    ? `${Math.round(latestPr.value)} kg e1RM`
+    : formatCompactVolume(volumeStats.allTimeVolume || 0);
+
+  // Fourth tile: Bodyweight 7d avg if user logs bodyweight, else Weekly Sets
+  const latestBw =
+    bodyMetricsRolling.length > 0 ? bodyMetricsRolling[bodyMetricsRolling.length - 1] : null;
+  const weeklySetsTotal = weekLogs.reduce((acc, l) => acc + (l.totalSets || 0), 0);
+  const fourthTileLabel = latestBw ? 'BODYWEIGHT' : 'WEEKLY SETS';
+  const fourthTileValue = latestBw
+    ? `${latestBw.weight.toFixed(1)} kg`
+    : `${weeklySetsTotal} sets`;
+  const fourthTileSub = latestBw
+    ? `7d avg · ${latestBw.rollingAvg.toFixed(1)} kg`
+    : 'Mon–Sun working';
+
+  const metrics: SharedWidgetMetrics = {
+    weeklyVolumeLabel,
+    weeklyVolumeDeltaLabel,
+    weeklyVolumeDeltaPos,
+    streakLabel,
+    latestPrTitle,
+    latestPrValue,
+    fourthTileLabel,
+    fourthTileValue,
+    fourthTileSub,
+    weekSplitLabels,
+    themeColors,
+  };
 
   const weekLabel = computeWeekLabel(
     activePlan?.startDate,
@@ -374,6 +599,7 @@ export async function buildWidgetTimeline(): Promise<{
       routineMap,
       endDate: activePlan?.endDate,
       weeklySchedule,
+      dateOverrides,
     });
 
     const tomorrowRoutine =
@@ -390,11 +616,12 @@ export async function buildWidgetTimeline(): Promise<{
       tomorrowRoutine,
       tomorrowIsRest,
       cycleTotal: workoutSlotsTotal,
-      completedInCycle: Math.max(1, completedInCycle),
+      completedInCycle: Math.max(1, completedThisWeek),
       cycleDots,
       weekLabel,
       isDeload,
       exerciseNameMap,
+      metrics,
     });
 
     const tomorrowWeekLabel = computeWeekLabel(
@@ -403,7 +630,19 @@ export async function buildWidgetTimeline(): Promise<{
       tomorrowStr
     );
     const tomorrowWeekDays = getWeekDates(tomorrowStr);
-    const tomorrowDots = tomorrowWeekDays.map((day) => loggedDates.has(day.dateString));
+    const tomorrowDots = tomorrowWeekDays.map(
+      (day) => (weekLogsByDate.get(day.dateString)?.length || 0) > 0
+    );
+    const tomorrowSplitLabels = buildWeekSplitLabels({
+      weekDays: tomorrowWeekDays,
+      weekLogsByDate,
+      todayStr: tomorrowStr,
+      cycle,
+      pointer,
+      weeklySchedule,
+      dateOverrides,
+      routineMap,
+    });
 
     const tomorrowSnapshot = buildWorkoutOrRestSnapshot({
       targetDateStr: tomorrowStr,
@@ -411,12 +650,16 @@ export async function buildWidgetTimeline(): Promise<{
       projectedRoutine: tomorrowRoutine,
       projectedRest: tomorrowIsRest,
       cycleTotal: workoutSlotsTotal,
-      completedInCycle,
+      completedInCycle: tomorrowDots.filter(Boolean).length,
       cycleDots: tomorrowDots,
       weeklySchedule,
       weekLabel: tomorrowWeekLabel,
       isDeload: Boolean(tomorrowDeload),
       exerciseNameMap,
+      metrics: {
+        ...metrics,
+        weekSplitLabels: tomorrowSplitLabels,
+      },
     });
 
     const now = new Date();
@@ -436,12 +679,13 @@ export async function buildWidgetTimeline(): Promise<{
     targetDateStr: todayStr,
     nextUp,
     cycleTotal: workoutSlotsTotal,
-    completedInCycle,
+    completedInCycle: completedThisWeek,
     cycleDots,
     weeklySchedule,
     weekLabel,
     isDeload,
     exerciseNameMap,
+    metrics,
   });
 
   return { todaySnapshot };

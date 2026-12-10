@@ -1,9 +1,17 @@
 import { DeloadWindow, RestRules, Routine } from '../../types';
 import { SettingsRepository } from './settingsRepository';
 import { RoutineRepository } from './routineRepository';
+import { WorkoutLogRepository } from './workoutLogRepository';
 import { DEFAULT_REST_RULES } from '../../utils/restRules';
 import { addDays, getTodayDateString, isDateInRange } from '../../utils/dateUtils';
-import { getWeekdayKey, hasWeeklySchedule } from '../../utils/scheduleProjection';
+import {
+  computeShiftOverrides,
+  DateOverrides,
+  getWeekdayKey,
+  hasWeeklySchedule,
+  resolveEffectiveSlotForDate,
+  ShiftScheduleResult,
+} from '../../utils/scheduleProjection';
 import { WeeklySchedule } from '../../plan/planTypes';
 
 export const SETTINGS_KEYS = {
@@ -13,6 +21,7 @@ export const SETTINGS_KEYS = {
   CYCLE_REST_SHOWN_ON: 'cycle.restShownOn',
   WEEKLY_SCHEDULE: 'weeklySchedule',
   CYCLE_MANUAL_OVERRIDE_DATE: 'cycle.manualOverrideDate',
+  DATE_OVERRIDES: 'schedule.dateOverrides',
   REST_RULES: 'restRules',
   DELOADS: 'deloads',
   NOTIF_ENABLED: 'notifications.enabled',
@@ -50,6 +59,85 @@ export const CycleRepository = {
     return SettingsRepository.getJSON<WeeklySchedule | null>(SETTINGS_KEYS.WEEKLY_SCHEDULE, null);
   },
 
+  getDateOverrides: async (): Promise<DateOverrides> => {
+    const raw = await SettingsRepository.getJSON<DateOverrides>(SETTINGS_KEYS.DATE_OVERRIDES, {});
+    if (!raw || typeof raw !== 'object') return {};
+    return raw;
+  },
+
+  hasActiveDateOverrides: async (): Promise<boolean> => {
+    const todayStr = getTodayDateString();
+    const overrides = await CycleRepository.getDateOverrides();
+    return Object.keys(overrides).some((d) => d >= todayStr);
+  },
+
+  previewScheduleShift: async (direction: 'push' | 'pull'): Promise<ShiftScheduleResult | null> => {
+    const todayStr = getTodayDateString();
+    const yesterdayStr = addDays(todayStr, -1);
+    const [cycle, pointer, weeklySchedule, currentOverrides, routines, yesterdayLogs] =
+      await Promise.all([
+        CycleRepository.getCycle(),
+        CycleRepository.getPointer(),
+        CycleRepository.getWeeklySchedule(),
+        CycleRepository.getDateOverrides(),
+        RoutineRepository.getAll(false),
+        WorkoutLogRepository.getLogsForDate(yesterdayStr),
+      ]);
+
+    if (cycle.length === 0 && !hasWeeklySchedule(weeklySchedule)) return null;
+
+    const yesterdaySlot = resolveEffectiveSlotForDate({
+      targetDate: yesterdayStr,
+      todayStr,
+      cycle,
+      pointer,
+      weeklySchedule,
+      dateOverrides: currentOverrides,
+    });
+    const hadMissedYesterday =
+      yesterdayLogs.length === 0 && Boolean(yesterdaySlot) && yesterdaySlot !== 'rest';
+
+    const routineNameById = new Map(routines.map((r) => [r.id, r.name]));
+    return computeShiftOverrides({
+      direction,
+      todayStr,
+      hadMissedYesterday,
+      yesterdaySlot,
+      currentOverrides,
+      weeklySchedule,
+      cycle,
+      pointer,
+      routineNameById,
+    });
+  },
+
+  shiftScheduleForwardOneDay: async (): Promise<ShiftScheduleResult | null> => {
+    const result = await CycleRepository.previewScheduleShift('push');
+    if (!result) return null;
+    await SettingsRepository.setJSON(SETTINGS_KEYS.DATE_OVERRIDES, result.nextOverrides);
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE);
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+    notifySync();
+    return result;
+  },
+
+  pullScheduleBackOneDay: async (): Promise<ShiftScheduleResult | null> => {
+    const result = await CycleRepository.previewScheduleShift('pull');
+    if (!result) return null;
+    await SettingsRepository.setJSON(SETTINGS_KEYS.DATE_OVERRIDES, result.nextOverrides);
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE);
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+    notifySync();
+    return result;
+  },
+
+  resetScheduleOverrides: async (): Promise<void> => {
+    await SettingsRepository.remove(SETTINGS_KEYS.DATE_OVERRIDES);
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE);
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+    notifySync();
+  },
+
   getPointer: async (): Promise<number> => {
     const raw = await SettingsRepository.get(SETTINGS_KEYS.CYCLE_POINTER);
     const n = raw ? parseInt(raw, 10) : 0;
@@ -61,9 +149,15 @@ export const CycleRepository = {
     const safeIdx = cycle.length > 0 ? ((index % cycle.length) + cycle.length) % cycle.length : 0;
     await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(safeIdx));
     await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+    const todayStr = getTodayDateString();
     const weeklySchedule = await CycleRepository.getWeeklySchedule();
-    if (hasWeeklySchedule(weeklySchedule)) {
-      await SettingsRepository.set(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE, getTodayDateString());
+    const overrides = await CycleRepository.getDateOverrides();
+    if (hasWeeklySchedule(weeklySchedule) || Object.keys(overrides).some((d) => d >= todayStr)) {
+      if (cycle[safeIdx]) {
+        overrides[todayStr] = cycle[safeIdx];
+        await SettingsRepository.setJSON(SETTINGS_KEYS.DATE_OVERRIDES, overrides);
+      }
+      await SettingsRepository.set(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE, todayStr);
     }
     notifySync();
   },
@@ -91,6 +185,40 @@ export const CycleRepository = {
     const todayStr = getTodayDateString();
     const routines = await RoutineRepository.getAll(false);
     const routineMap = new Map(routines.map((r) => [r.id, r]));
+    const dateOverrides = await CycleRepository.getDateOverrides();
+
+    // Date-specific Smart Schedule Shift overrides take top precedence
+    const overrideTodaySlot = dateOverrides[todayStr];
+    if (overrideTodaySlot) {
+      if (overrideTodaySlot === 'rest') {
+        let nextWorkoutAfterRest: Routine | null = null;
+        for (let d = 1; d <= 7; d++) {
+          const nextSlot = resolveEffectiveSlotForDate({
+            targetDate: addDays(todayStr, d),
+            todayStr,
+            cycle,
+            pointer,
+            weeklySchedule,
+            dateOverrides,
+          });
+          if (nextSlot && nextSlot !== 'rest' && routineMap.has(nextSlot)) {
+            nextWorkoutAfterRest = routineMap.get(nextSlot) || null;
+            break;
+          }
+        }
+        const restIdx = Math.max(0, cycle.indexOf('rest'));
+        return { kind: 'rest', pointer: restIdx, nextWorkoutAfterRest };
+      }
+
+      const overrideRoutine = routineMap.get(overrideTodaySlot);
+      if (overrideRoutine) {
+        const idx = Math.max(0, cycle.indexOf(overrideTodaySlot));
+        if (idx !== pointer) {
+          await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(idx));
+        }
+        return { kind: 'workout', routine: overrideRoutine, pointer: idx };
+      }
+    }
 
     // Weekday-pinned mode takes precedence unless user manually picked a slot today
     const overrideDate = await SettingsRepository.get(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE);
@@ -99,7 +227,14 @@ export const CycleRepository = {
       if (!todaySlot || todaySlot === 'rest') {
         let nextWorkoutAfterRest: Routine | null = null;
         for (let d = 1; d <= 7; d++) {
-          const nextSlot = weeklySchedule[getWeekdayKey(addDays(todayStr, d))];
+          const nextSlot = resolveEffectiveSlotForDate({
+            targetDate: addDays(todayStr, d),
+            todayStr,
+            cycle,
+            pointer,
+            weeklySchedule,
+            dateOverrides,
+          });
           if (nextSlot && nextSlot !== 'rest' && routineMap.has(nextSlot)) {
             nextWorkoutAfterRest = routineMap.get(nextSlot) || null;
             break;
@@ -218,17 +353,35 @@ export const CycleRepository = {
 
   skipRest: async (): Promise<void> => {
     const cycle = await CycleRepository.getCycle();
-    if (cycle.length === 0) return;
+    const weeklySchedule = await CycleRepository.getWeeklySchedule();
+    if (cycle.length === 0 && !hasWeeklySchedule(weeklySchedule)) return;
 
     const current = await CycleRepository.getNextUp();
     if (!current || current.kind !== 'rest') return;
 
+    const todayStr = getTodayDateString();
+    const overrides = await CycleRepository.getDateOverrides();
+    if (overrides[todayStr] === 'rest' || hasWeeklySchedule(weeklySchedule)) {
+      if (current.nextWorkoutAfterRest) {
+        overrides[todayStr] = current.nextWorkoutAfterRest.id;
+        await SettingsRepository.setJSON(SETTINGS_KEYS.DATE_OVERRIDES, overrides);
+        const idx = cycle.indexOf(current.nextWorkoutAfterRest.id);
+        if (idx >= 0) {
+          await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(idx));
+        }
+        await SettingsRepository.set(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE, todayStr);
+        await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+        notifySync();
+        return;
+      }
+    }
+
+    if (cycle.length === 0) return;
     const nextPtr = (current.pointer + 1) % cycle.length;
     await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(nextPtr));
     await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
-    const weeklySchedule = await CycleRepository.getWeeklySchedule();
     if (hasWeeklySchedule(weeklySchedule)) {
-      await SettingsRepository.set(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE, getTodayDateString());
+      await SettingsRepository.set(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE, todayStr);
     }
     notifySync();
   },

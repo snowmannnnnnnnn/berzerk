@@ -1,6 +1,7 @@
 import React from 'react';
-import { TouchableOpacity, Text, StyleSheet, ViewStyle, TextStyle, ActivityIndicator } from 'react-native';
-import { Colors } from '../theme/colors';
+import { TouchableOpacity, Text, ViewStyle, TextStyle, ActivityIndicator } from 'react-native';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 
 interface ButtonProps {
   title: string;
@@ -25,6 +26,9 @@ export const Button: React.FC<ButtonProps> = ({
   style,
   textStyle,
 }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+
   return (
     <TouchableOpacity
       style={[
@@ -44,11 +48,14 @@ export const Button: React.FC<ButtonProps> = ({
         <>
           {icon ? <>{icon}</> : null}
           <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit={size === 'sm'}
+            minimumFontScale={0.85}
             style={[
               styles.text,
               styles[`text_${variant}`],
               styles[`textSize_${size}`],
-              icon ? { marginLeft: 8 } : null,
+              icon ? { marginLeft: 7 } : null,
               textStyle,
             ]}
           >
@@ -60,11 +67,11 @@ export const Button: React.FC<ButtonProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) => ({
   button: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
     borderRadius: 12,
   },
   primary: {
@@ -88,20 +95,24 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   size_sm: {
+    minHeight: 38,
     paddingVertical: 8,
     paddingHorizontal: 12,
   },
   size_md: {
-    paddingVertical: 12,
-    paddingHorizontal: 18,
+    minHeight: 44,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
   },
   size_lg: {
-    paddingVertical: 16,
-    paddingHorizontal: 24,
+    minHeight: 52,
+    paddingVertical: 15,
+    paddingHorizontal: 22,
   },
   text: {
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    fontWeight: '700' as const,
+    letterSpacing: 0.25,
+    flexShrink: 1,
   },
   text_primary: {
     color: Colors.buttonText,

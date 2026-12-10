@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Globe, Plus, Sparkles } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Badge } from './Badge';
 import { Exercise } from '../types';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
@@ -25,6 +26,8 @@ export const OnlineSearchFooter: React.FC<OnlineSearchFooterProps> = ({
   actionLabel = 'Add',
   onExerciseReady,
 }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const trimmed = query.trim();
   const [searching, setSearching] = useState(false);
   const [hasSearchedFor, setHasSearchedFor] = useState<string>('');
@@ -197,7 +200,8 @@ export const OnlineSearchFooter: React.FC<OnlineSearchFooterProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   wrapper: {
     marginTop: 14,
     gap: 10,

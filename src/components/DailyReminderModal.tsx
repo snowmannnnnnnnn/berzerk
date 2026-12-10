@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, Switch, Platform } from 'react-native';
 import { Bell, X, Minus, Plus, Send } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Button } from './Button';
 import {
   buildTodayNotificationContent,
@@ -32,6 +33,8 @@ export const DailyReminderModal: React.FC<DailyReminderModalProps> = ({
   onClose,
   onSettingsChanged,
 }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [enabled, setEnabled] = useState(false);
   const [hour, setHour] = useState(8);
   const [minute, setMinute] = useState(0);
@@ -208,7 +211,8 @@ export const DailyReminderModal: React.FC<DailyReminderModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.82)',

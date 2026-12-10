@@ -12,7 +12,8 @@ import {
   ChevronRight,
   X,
 } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
@@ -27,6 +28,8 @@ import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
 import { PlanMeta, Routine } from '../types';
 
 export const WorkoutsLibraryScreen: React.FC = () => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<'routines' | 'exercises'>('routines');
@@ -276,7 +279,8 @@ export const WorkoutsLibraryScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,

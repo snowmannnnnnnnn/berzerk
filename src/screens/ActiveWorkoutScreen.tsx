@@ -28,7 +28,8 @@ import {
   Check,
   Undo2,
 } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getNestedRadius } from '../theme/radius';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
@@ -66,6 +67,7 @@ import {
 } from '../utils/notifications';
 import { filterAndRankExercises } from '../utils/exerciseSearch';
 import { syncBerzerkWidgets } from '../widgets/syncWidgets';
+import { endRestLiveActivity, syncWorkoutLiveActivity } from '../widgets/liveActivityManager';
 import { DeloadWindow, Exercise, RestRules, SetLog } from '../types';
 import { WorkoutSummaryData, WorkoutSummaryExercise } from './WorkoutSummaryScreen';
 
@@ -112,6 +114,8 @@ export const ActiveWorkoutScreen: React.FC = () => {
   const route = useRoute<any>();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
 
   const routeRoutineId: string | undefined = route.params?.routineId;
   const routeWorkoutLogId: string | undefined = route.params?.workoutLogId;
@@ -193,6 +197,51 @@ export const ActiveWorkoutScreen: React.FC = () => {
     loadInitialData(false);
   }, [routeRoutineId, routeWorkoutLogId, routeResumeDraft]);
 
+  const pushLiveActivity = useCallback(
+    (
+      restState: ActiveRestState | null,
+      overrides?: {
+        workoutName?: string;
+        exercises?: ActiveExerciseItem[];
+        startedAtMs?: number;
+      }
+    ) => {
+      if (finishedOrDiscardedRef.current) return;
+      const exList = overrides?.exercises ?? activeExercises;
+      const wName = overrides?.workoutName ?? workoutName;
+      const wStart = overrides?.startedAtMs ?? startedAtMs;
+      const targetEx =
+        (restState ? exList[restState.exIndex] : undefined) ??
+        exList.find((ex) => ex.sets.some((s) => !(parseInt(s.reps, 10) > 0))) ??
+        exList[0];
+
+      const completedInEx = targetEx
+        ? targetEx.sets.filter((s) => (parseInt(s.reps, 10) || 0) > 0).length
+        : 0;
+      const totalInEx = targetEx ? targetEx.sets.length : 0;
+      const setLabel = targetEx
+        ? `Set ${Math.min(totalInEx, completedInEx + (restState ? 0 : 1))}/${totalInEx}`
+        : '';
+
+      const now = Date.now();
+      const resting = Boolean(restState && restState.endsAt > now);
+      const restEndsAtMs = resting && restState ? restState.endsAt : 0;
+      const restStartedAtMs =
+        resting && restState ? restState.endsAt - restState.total * 1000 : 0;
+
+      syncWorkoutLiveActivity({
+        workoutName: wName,
+        exerciseName: targetEx?.exercise.name || wName,
+        setLabel,
+        isResting: resting,
+        restStartedAtMs,
+        restEndsAtMs,
+        workoutStartedAtMs: wStart,
+      }).catch(() => {});
+    },
+    [activeExercises, workoutName, startedAtMs]
+  );
+
   // Wall-clock heartbeat: 500ms only when rest timer is running, 1000ms otherwise
   useEffect(() => {
     const intervalMs = activeRest ? 500 : 1000;
@@ -202,13 +251,14 @@ export const ActiveWorkoutScreen: React.FC = () => {
       if (activeRest && current >= activeRest.endsAt && vibratedForEndsAtRef.current !== activeRest.endsAt) {
         vibratedForEndsAtRef.current = activeRest.endsAt;
         cancelRestEndNotification().catch(() => {});
+        pushLiveActivity(null);
         if (Platform.OS !== 'web') {
           Vibration.vibrate([0, 450, 180, 450]);
         }
       }
     }, intervalMs);
     return () => clearInterval(id);
-  }, [activeRest]);
+  }, [activeRest, pushLiveActivity]);
 
   // Foreground sync + background draft flush via AppState
   useEffect(() => {
@@ -284,13 +334,16 @@ export const ActiveWorkoutScreen: React.FC = () => {
     setActiveExercises(draft.activeExercises);
     setHasSessionEdits(Boolean(draft.hasSessionEdits));
     // Drop expired rest timer from restored draft to avoid stale buzz
-    if (draft.activeRest && draft.activeRest.endsAt > Date.now()) {
-      setActiveRest(draft.activeRest);
-    } else {
-      setActiveRest(null);
-    }
+    const validRest =
+      draft.activeRest && draft.activeRest.endsAt > Date.now() ? draft.activeRest : null;
+    setActiveRest(validRest);
     setNowMs(Date.now());
     draftHydratedRef.current = true;
+    pushLiveActivity(validRest, {
+      workoutName: draft.workoutName,
+      exercises: draft.activeExercises,
+      startedAtMs: draft.startedAtMs,
+    });
   };
 
   const loadFreshWorkout = async (
@@ -381,6 +434,11 @@ export const ActiveWorkoutScreen: React.FC = () => {
         }
         setActiveExercises(loadedItems);
         draftHydratedRef.current = true;
+        pushLiveActivity(null, {
+          workoutName: routine.name,
+          exercises: loadedItems,
+          startedAtMs: now,
+        });
         return;
       }
     }
@@ -430,9 +488,21 @@ export const ActiveWorkoutScreen: React.FC = () => {
           };
         });
         setActiveExercises(loadedItems);
+        draftHydratedRef.current = true;
+        pushLiveActivity(null, {
+          workoutName: log.name,
+          exercises: loadedItems,
+          startedAtMs: now,
+        });
+        return;
       }
     }
     draftHydratedRef.current = true;
+    pushLiveActivity(null, {
+      workoutName: 'Freestyle Lift',
+      exercises: [],
+      startedAtMs: now,
+    });
   };
 
   const loadInitialData = async (forceFresh: boolean) => {
@@ -502,6 +572,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
     clearPendingUndo();
     await clearActiveWorkoutDraft();
     await cancelRestEndNotification();
+    await endRestLiveActivity();
     navigation.goBack();
   };
 
@@ -510,14 +581,16 @@ export const ActiveWorkoutScreen: React.FC = () => {
     const duration = secondsOverride ?? activeExercises[exIndex]?.restSeconds ?? 90;
     const now = Date.now();
     const endsAt = now + duration * 1000;
-    vibratedForEndsAtRef.current = null;
-    setNowMs(now);
-    setActiveRest({
+    const nextRest: ActiveRestState = {
       exIndex,
       endsAt,
       total: duration,
-    });
+    };
+    vibratedForEndsAtRef.current = null;
+    setNowMs(now);
+    setActiveRest(nextRest);
     scheduleRestEndNotification(endsAt, activeExercises[exIndex]?.exercise.name).catch(() => {});
+    pushLiveActivity(nextRest);
   };
 
   const adjustRest = (deltaSec: number) => {
@@ -526,23 +599,26 @@ export const ActiveWorkoutScreen: React.FC = () => {
     const currentRem = Math.max(0, Math.ceil((activeRest.endsAt - now) / 1000));
     const nextRem = Math.max(5, currentRem + deltaSec);
     const nextEndsAt = now + nextRem * 1000;
-    vibratedForEndsAtRef.current = null;
-    setNowMs(now);
-    setActiveRest({
+    const nextRest: ActiveRestState = {
       ...activeRest,
       endsAt: nextEndsAt,
       total: Math.max(activeRest.total, nextRem),
-    });
+    };
+    vibratedForEndsAtRef.current = null;
+    setNowMs(now);
+    setActiveRest(nextRest);
     scheduleRestEndNotification(
       nextEndsAt,
       activeExercises[activeRest.exIndex]?.exercise.name
     ).catch(() => {});
+    pushLiveActivity(nextRest);
   };
 
   const stopRest = () => {
     vibratedForEndsAtRef.current = null;
     setActiveRest(null);
     cancelRestEndNotification().catch(() => {});
+    pushLiveActivity(null);
   };
 
   const getRemainingForExercise = (exIndex: number): number | null => {
@@ -893,6 +969,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
     }
     await clearActiveWorkoutDraft();
     stopRest();
+    endRestLiveActivity().catch(() => {});
     syncBerzerkWidgets().catch(() => {});
 
     // Silent rolling local auto-snapshot (last 7 workouts) — non-blocking
@@ -1039,7 +1116,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
               borderRadius={12}
               tintColor={
                 globalRemaining !== null && globalRemaining > 0
-                  ? 'rgba(215, 243, 107, 0.22)'
+                  ? Colors.primarySoft
                   : undefined
               }
               style={[
@@ -1523,22 +1600,23 @@ export const ActiveWorkoutScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingBottom: 12,
-    borderWidth: 0,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.12)',
-    gap: 8,
-  },
+const createStyles = (Colors: ThemeColors, isLight: boolean) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: Colors.background,
+    },
+    topBar: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingHorizontal: 14,
+      paddingBottom: 12,
+      borderWidth: 0,
+      borderBottomWidth: 1,
+      borderBottomColor: isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.12)',
+      gap: 8,
+    },
   topBarLeft: {
     flex: 1,
     flexDirection: 'row',

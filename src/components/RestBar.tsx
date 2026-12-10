@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Modal, Platform } from 'react-native';
 import { Play, Timer, Minus, Plus, X, CheckCircle2, ChevronDown } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getNestedRadius } from '../theme/radius';
 import { GlassSurface } from './GlassSurface';
 import { formatCountdown, formatRestShort } from '../utils/restRules';
@@ -28,6 +29,8 @@ export const RestBar: React.FC<RestBarProps> = ({
   onStop,
   onChangeDuration,
 }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [pickerVisible, setPickerVisible] = useState(false);
 
   const isRunning = remaining !== null && remaining > 0;
@@ -55,7 +58,7 @@ export const RestBar: React.FC<RestBarProps> = ({
       ) : isRunning ? (
         <GlassSurface
           borderRadius={11}
-          tintColor="rgba(215, 243, 107, 0.20)"
+          tintColor={Colors.primarySoft}
           blurIntensity={55}
           style={[styles.bar, styles.barRunning]}
         >
@@ -170,7 +173,8 @@ export const RestBar: React.FC<RestBarProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',

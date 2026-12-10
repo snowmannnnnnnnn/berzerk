@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
+import { useTheme } from '../theme/ThemeContext';
 
 let cachedLiquidGlassSupport: boolean | null = null;
 
@@ -81,15 +82,19 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
   blurIntensity = 55,
   borderRadius,
 }) => {
+  const { colors, isLight } = useTheme();
   const radiusStyle: ViewStyle | undefined =
     borderRadius !== undefined ? { borderRadius } : undefined;
 
   const fallbackView = (
     <View
       style={[
-        styles.webFallback,
+        styles.base,
+        {
+          backgroundColor: tintColor || colors.glassFallbackBg,
+          borderColor: colors.glassFallbackBorder,
+        },
         radiusStyle,
-        tintColor ? { backgroundColor: tintColor } : undefined,
         style,
       ]}
     >
@@ -106,7 +111,7 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
             glassEffectStyle={glassStyle}
             isInteractive={interactive}
             {...(tintColor ? { tintColor } : {})}
-            colorScheme="dark"
+            colorScheme={isLight ? 'light' : 'dark'}
             style={[radiusStyle, style]}
           >
             {children}
@@ -125,8 +130,18 @@ export const GlassSurface: React.FC<GlassSurfaceProps> = ({
         <GlassErrorBoundary fallback={fallbackView}>
           <BlurView
             intensity={blurIntensity}
-            tint="systemChromeMaterialDark"
-            style={[styles.blurFallback, radiusStyle, style]}
+            tint={isLight ? 'systemChromeMaterialLight' : 'systemChromeMaterialDark'}
+            style={[
+              styles.base,
+              {
+                backgroundColor: isLight
+                  ? 'rgba(255, 255, 255, 0.58)'
+                  : 'rgba(20, 22, 28, 0.55)',
+                borderColor: colors.glassFallbackBorder,
+              },
+              radiusStyle,
+              style,
+            ]}
           >
             {tintColor ? (
               <View
@@ -172,16 +187,8 @@ export const GlassGroup: React.FC<{
 };
 
 const styles = StyleSheet.create({
-  blurFallback: {
+  base: {
     overflow: 'hidden',
-    backgroundColor: 'rgba(20, 22, 28, 0.55)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
-  },
-  webFallback: {
-    overflow: 'hidden',
-    backgroundColor: 'rgba(26, 28, 34, 0.90)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
 });

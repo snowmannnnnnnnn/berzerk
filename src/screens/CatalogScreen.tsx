@@ -11,7 +11,8 @@ import {
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Search, Plus, Dumbbell, X, ChevronRight, Check } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Header } from '../components/Header';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
@@ -35,6 +36,8 @@ const EQUIPMENT_OPTIONS: EquipmentType[] = [
 ];
 
 export const CatalogScreen: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const navigation = useNavigation<any>();
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [frequentIds, setFrequentIds] = useState<Set<string>>(new Set());
@@ -312,7 +315,8 @@ export const CatalogScreen: React.FC<{ embedded?: boolean }> = ({ embedded = fal
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,

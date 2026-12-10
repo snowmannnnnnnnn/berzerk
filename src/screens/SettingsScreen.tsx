@@ -13,6 +13,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import {
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronUp,
@@ -21,13 +22,21 @@ import {
   FileCode2,
   FileJson,
   History,
+  Palette,
   RotateCcw,
   Share2,
   ShieldCheck,
+  Sparkles,
   Upload,
   X,
 } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { AppearanceMode, PaletteId, THEME_PALETTES, ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
+import {
+  DEFAULT_LIVE_ACTIVITY_MODE,
+  LIVE_ACTIVITY_MODE_KEY,
+  LiveActivityMode,
+} from '../widgets/liveActivityTypes';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { GlassSurface } from '../components/GlassSurface';
@@ -106,6 +115,14 @@ async function readPickedJsonFile(): Promise<{
 export const SettingsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
+  const {
+    colors: Colors,
+    paletteId,
+    appearance,
+    setPalette,
+    setAppearance,
+  } = useTheme();
+  const styles = useThemedStyles(createStyles);
 
   const [activePlan, setActivePlan] = useState<PlanMeta | null>(null);
   const [cycleLength, setCycleLength] = useState(0);
@@ -115,6 +132,9 @@ export const SettingsScreen: React.FC = () => {
   const [lastExportedAt, setLastExportedAt] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<LocalSnapshotMeta[]>([]);
   const [snapshotsExpanded, setSnapshotsExpanded] = useState(false);
+  const [liveActivityMode, setLiveActivityMode] = useState<LiveActivityMode>(
+    DEFAULT_LIVE_ACTIVITY_MODE
+  );
 
   const [statusBanner, setStatusBanner] = useState<{ text: string; isError?: boolean } | null>(
     null
@@ -135,13 +155,14 @@ export const SettingsScreen: React.FC = () => {
   } | null>(null);
 
   const loadOverview = useCallback(async () => {
-    const [plan, cycle, logs, metrics, exportedAt, snaps] = await Promise.all([
+    const [plan, cycle, logs, metrics, exportedAt, snaps, laMode] = await Promise.all([
       PlanRepository.getActivePlan(),
       CycleRepository.getCycle(),
       WorkoutLogRepository.getAll(),
       BodyMetricRepository.getAll(),
       SettingsRepository.get(LAST_BACKUP_EXPORTED_AT_KEY),
       listLocalAutoSnapshots(),
+      SettingsRepository.get(LIVE_ACTIVITY_MODE_KEY),
     ]);
 
     setActivePlan(plan);
@@ -151,7 +172,23 @@ export const SettingsScreen: React.FC = () => {
     setMetricsCount(metrics.length);
     setLastExportedAt(exportedAt);
     setSnapshots(snaps);
+    if (laMode === 'whole' || laMode === 'rest' || laMode === 'off') {
+      setLiveActivityMode(laMode);
+    }
   }, []);
+
+  const handleSelectLiveActivityMode = async (mode: LiveActivityMode) => {
+    setLiveActivityMode(mode);
+    await SettingsRepository.set(LIVE_ACTIVITY_MODE_KEY, mode);
+    if (mode === 'off') {
+      try {
+        const laMod = require('../widgets/liveActivityManager') as typeof import('../widgets/liveActivityManager');
+        laMod.endRestLiveActivity().catch(() => {});
+      } catch {
+        // non-fatal
+      }
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -396,6 +433,101 @@ export const SettingsScreen: React.FC = () => {
           </View>
         ) : null}
 
+        {/* 0. Appearance & Live Activity */}
+        <View style={styles.sectionHeaderRow}>
+          <Palette size={15} color={Colors.primary} />
+          <Text style={styles.sectionHeader}>APPEARANCE</Text>
+        </View>
+        <Card style={styles.card}>
+          <Text style={styles.subLabel}>MODE</Text>
+          <View style={styles.segmentRow}>
+            {(
+              [
+                { id: 'auto', label: 'Auto' },
+                { id: 'dark', label: 'Dark' },
+                { id: 'light', label: 'Light' },
+              ] as { id: AppearanceMode; label: string }[]
+            ).map((opt) => {
+              const active = appearance === opt.id;
+              return (
+                <TouchableOpacity
+                  key={opt.id}
+                  style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                  onPress={() => setAppearance(opt.id)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={[styles.subLabel, { marginTop: 2 }]}>COLOR PALETTE</Text>
+          <View style={styles.paletteGrid}>
+            {THEME_PALETTES.map((p) => {
+              const selected = paletteId === p.id;
+              return (
+                <TouchableOpacity
+                  key={p.id}
+                  style={[styles.paletteCard, selected && styles.paletteCardActive]}
+                  onPress={() => setPalette(p.id as PaletteId)}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.paletteTopRow}>
+                    <View style={styles.swatchRow}>
+                      {p.swatches.slice(0, 4).map((hex, i) => (
+                        <View
+                          key={`${p.id}_${i}`}
+                          style={[styles.swatchDot, { backgroundColor: hex }]}
+                        />
+                      ))}
+                    </View>
+                    {selected ? <Check size={14} color={Colors.primary} strokeWidth={3} /> : null}
+                  </View>
+                  <Text style={styles.paletteName} numberOfLines={1}>
+                    {p.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View style={styles.laDivider} />
+          <View style={styles.laHeaderRow}>
+            <Sparkles size={14} color={Colors.primary} />
+            <Text style={styles.subLabel}>DYNAMIC ISLAND &amp; LOCK SCREEN TIMER</Text>
+          </View>
+          <View style={styles.segmentRow}>
+            {(
+              [
+                { id: 'whole', label: 'Whole Workout' },
+                { id: 'rest', label: 'Rest Only' },
+                { id: 'off', label: 'Off' },
+              ] as { id: LiveActivityMode; label: string }[]
+            ).map((opt) => {
+              const active = liveActivityMode === opt.id;
+              return (
+                <TouchableOpacity
+                  key={opt.id}
+                  style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                  onPress={() => handleSelectLiveActivityMode(opt.id)}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={[styles.segmentText, active && styles.segmentTextActive]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </Card>
+
         {/* 1. Training Plan */}
         <View style={styles.sectionHeaderRow}>
           <FileCode2 size={15} color={Colors.primary} />
@@ -419,7 +551,7 @@ export const SettingsScreen: React.FC = () => {
 
           <View style={styles.btnRow}>
             <Button
-              title={activePlan ? 'Switch / Import Plan' : 'Import Plan'}
+              title={activePlan ? 'Switch Plan' : 'Import Plan'}
               variant="primary"
               size="sm"
               icon={<Upload size={14} color={Colors.buttonText} />}
@@ -705,7 +837,8 @@ export const SettingsScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -718,7 +851,7 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     borderWidth: 0,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.12)',
+    borderBottomColor: Colors.glassFallbackBorder,
   },
   backBtn: {
     width: 36,
@@ -782,7 +915,90 @@ const styles = StyleSheet.create({
   },
   card: {
     padding: 16,
-    gap: 12,
+    gap: 11,
+  },
+  subLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Colors.textMuted,
+    letterSpacing: 0.7,
+  },
+  segmentRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentBtnActive: {
+    backgroundColor: Colors.primarySoft,
+    borderColor: Colors.primary,
+  },
+  segmentText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+  },
+  segmentTextActive: {
+    color: Colors.primary,
+    fontWeight: '800',
+  },
+  paletteGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  paletteCard: {
+    width: '48%',
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    gap: 7,
+  },
+  paletteCardActive: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primarySoft,
+  },
+  paletteTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  swatchRow: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  swatchDot: {
+    width: 14,
+    height: 14,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(128, 128, 128, 0.35)',
+  },
+  paletteName: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  laDivider: {
+    height: 1,
+    backgroundColor: Colors.cardBorder,
+    marginVertical: 2,
+  },
+  laHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   cardMetaRow: {
     flexDirection: 'row',

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -7,12 +7,13 @@ import {
   TouchableOpacity,
   Modal,
   RefreshControl,
+  AppState,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Bell,
-  Calendar as CalendarIcon,
+  Settings,
   Play,
   Edit3,
   Upload,
@@ -28,8 +29,11 @@ import {
   Award,
   RotateCcw,
   Trash2,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getNestedRadius } from '../theme/radius';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
@@ -47,6 +51,7 @@ import {
   loadActiveWorkoutDraft,
 } from '../utils/activeWorkoutDraft';
 import { syncBerzerkWidgets } from '../widgets/syncWidgets';
+import { endRestLiveActivity } from '../widgets/liveActivityManager';
 import {
   addDays,
   formatFriendlyDate,
@@ -59,9 +64,11 @@ import { estimateRoutineMinutes, formatElapsedTime } from '../utils/restRules';
 import { formatVolume } from '../utils/prCalculator';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
 import {
+  DateOverrides,
   getRoutineWeekdaysMap,
   hasWeeklySchedule,
   projectScheduleForDate,
+  ShiftScheduleResult,
 } from '../utils/scheduleProjection';
 import { WeeklySchedule } from '../plan/planTypes';
 import { DeloadWindow, PlanMeta, Routine, WorkoutLog } from '../types';
@@ -69,16 +76,29 @@ import { DeloadWindow, PlanMeta, Routine, WorkoutLog } from '../types';
 export const HomeScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
-  const todayStr = getTodayDateString();
+  const { colors: Colors, isLight } = useTheme();
+  const styles = useThemedStyles(createStyles);
 
+  const [todayStr, setTodayStr] = useState(() => getTodayDateString());
   const [weekOffset, setWeekOffset] = useState(0);
-  const [selectedDate, setSelectedDate] = useState(todayStr);
+  const [selectedDate, setSelectedDate] = useState(() => getTodayDateString());
+
+  const todayRef = useRef(todayStr);
+  const selectedDateRef = useRef(selectedDate);
+  const weekOffsetRef = useRef(weekOffset);
+  todayRef.current = todayStr;
+  selectedDateRef.current = selectedDate;
+  weekOffsetRef.current = weekOffset;
 
   const [activePlan, setActivePlan] = useState<PlanMeta | null>(null);
   const [nextUp, setNextUp] = useState<NextUpResult>(null);
   const [cycle, setCycle] = useState<string[]>([]);
   const [cyclePointer, setCyclePointer] = useState(0);
   const [weeklySchedule, setWeeklySchedule] = useState<WeeklySchedule | null>(null);
+  const [dateOverrides, setDateOverrides] = useState<DateOverrides>({});
+  const [hasActiveOverrides, setHasActiveOverrides] = useState(false);
+  const [pushPreview, setPushPreview] = useState<ShiftScheduleResult | null>(null);
+  const [pullPreview, setPullPreview] = useState<ShiftScheduleResult | null>(null);
   const [routines, setRoutines] = useState<Routine[]>([]);
   const [weekLogsByDate, setWeekLogsByDate] = useState<Map<string, WorkoutLog[]>>(new Map());
   const [todayDoneLogs, setTodayDoneLogs] = useState<WorkoutLog[]>([]);
@@ -105,22 +125,41 @@ export const HomeScreen: React.FC = () => {
     return () => clearInterval(id);
   }, [activeDraft]);
 
-  const loadData = async (offset = weekOffset) => {
-    const targetWeek = getWeekDates(addDays(todayStr, offset * 7));
-    const [plan, next, cyc, ptr, ws, ordered, deload, notifSettings, logs, doneToday, draft] =
-      await Promise.all([
-        PlanRepository.getActivePlan(),
-        CycleRepository.getNextUp(),
-        CycleRepository.getCycle(),
-        CycleRepository.getPointer(),
-        CycleRepository.getWeeklySchedule(),
-        CycleRepository.getOrderedCycleRoutines(),
-        CycleRepository.getActiveDeload(todayStr),
-        getNotificationSettings(),
-        WorkoutLogRepository.getLogsBetween(targetWeek[0].dateString, targetWeek[6].dateString),
-        WorkoutLogRepository.getLogsForDate(todayStr),
-        loadActiveWorkoutDraft(),
-      ]);
+  const loadData = useCallback(async (offset = weekOffsetRef.current, effectiveToday = todayRef.current) => {
+    const targetWeek = getWeekDates(addDays(effectiveToday, offset * 7));
+    const [
+      plan,
+      next,
+      cyc,
+      ptr,
+      ws,
+      overrides,
+      activeOverrides,
+      ordered,
+      deload,
+      notifSettings,
+      logs,
+      doneToday,
+      draft,
+      pushPrev,
+      pullPrev,
+    ] = await Promise.all([
+      PlanRepository.getActivePlan(),
+      CycleRepository.getNextUp(),
+      CycleRepository.getCycle(),
+      CycleRepository.getPointer(),
+      CycleRepository.getWeeklySchedule(),
+      CycleRepository.getDateOverrides(),
+      CycleRepository.hasActiveDateOverrides(),
+      CycleRepository.getOrderedCycleRoutines(),
+      CycleRepository.getActiveDeload(effectiveToday),
+      getNotificationSettings(),
+      WorkoutLogRepository.getLogsBetween(targetWeek[0].dateString, targetWeek[6].dateString),
+      WorkoutLogRepository.getLogsForDate(effectiveToday),
+      loadActiveWorkoutDraft(),
+      CycleRepository.previewScheduleShift('push'),
+      CycleRepository.previewScheduleShift('pull'),
+    ]);
 
     const map = new Map<string, WorkoutLog[]>();
     for (const log of logs) {
@@ -135,26 +174,69 @@ export const HomeScreen: React.FC = () => {
     setCycle(cyc);
     setCyclePointer(ptr);
     setWeeklySchedule(ws);
+    setDateOverrides(overrides);
+    setHasActiveOverrides(activeOverrides);
+    setPushPreview(pushPrev);
+    setPullPreview(pullPrev);
     setRoutines(ordered);
     setActiveDeload(deload);
     setReminderEnabled(notifSettings.enabled);
     setWeekLogsByDate(map);
     setTodayDoneLogs(doneToday);
     setActiveDraft(draft);
-  };
+  }, []);
+
+  const syncDateAndReload = useCallback(
+    async (forceWidgetSync = false) => {
+      const freshToday = getTodayDateString();
+      let nextOffset = weekOffsetRef.current;
+      if (freshToday !== todayRef.current) {
+        const wasOnOldToday = selectedDateRef.current === todayRef.current;
+        todayRef.current = freshToday;
+        setTodayStr(freshToday);
+        if (wasOnOldToday) {
+          selectedDateRef.current = freshToday;
+          setSelectedDate(freshToday);
+          nextOffset = 0;
+          weekOffsetRef.current = 0;
+          setWeekOffset(0);
+        }
+        forceWidgetSync = true;
+      }
+      await loadData(nextOffset, freshToday);
+      if (forceWidgetSync) {
+        syncBerzerkWidgets().catch(() => {});
+      }
+    },
+    [loadData]
+  );
 
   useFocusEffect(
     useCallback(() => {
-      loadData(weekOffset).catch((err) => {
+      syncDateAndReload(false).catch((err) => {
         console.warn('HomeScreen loadData failed:', err);
       });
-    }, [weekOffset])
+    }, [syncDateAndReload, weekOffset])
   );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        syncDateAndReload(false).catch((err) => {
+          console.warn('HomeScreen AppState reload failed:', err);
+        });
+      }
+    });
+    return () => sub.remove();
+  }, [syncDateAndReload]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadData(weekOffset);
-    setRefreshing(false);
+    try {
+      await syncDateAndReload(true);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const handleShiftWeek = (delta: number) => {
@@ -165,21 +247,39 @@ export const HomeScreen: React.FC = () => {
   };
 
   const handleJumpToday = () => {
+    const freshToday = getTodayDateString();
+    setTodayStr(freshToday);
     setWeekOffset(0);
-    setSelectedDate(todayStr);
+    setSelectedDate(freshToday);
   };
 
   const handleSkipRest = async () => {
     await CycleRepository.skipRest();
     syncBerzerkWidgets().catch(() => {});
-    await loadData(weekOffset);
+    await loadData(weekOffset, todayStr);
   };
 
   const handlePickCyclePointer = async (index: number) => {
     await CycleRepository.setPointer(index);
     setPointerModalVisible(false);
     syncBerzerkWidgets().catch(() => {});
-    await loadData(weekOffset);
+    await loadData(weekOffset, todayStr);
+  };
+
+  const handleShiftSchedule = async (direction: 'push' | 'pull') => {
+    if (direction === 'push') {
+      await CycleRepository.shiftScheduleForwardOneDay();
+    } else {
+      await CycleRepository.pullScheduleBackOneDay();
+    }
+    syncBerzerkWidgets().catch(() => {});
+    await loadData(weekOffset, todayStr);
+  };
+
+  const handleResetSchedule = async () => {
+    await CycleRepository.resetScheduleOverrides();
+    syncBerzerkWidgets().catch(() => {});
+    await loadData(weekOffset, todayStr);
   };
 
   const handleConfirmDeleteLog = async () => {
@@ -190,13 +290,14 @@ export const HomeScreen: React.FC = () => {
     await PRRepository.rebuildAllFromLogs();
     await CycleRepository.rewindAfterDeletingLog(target.routineId);
     syncBerzerkWidgets().catch(() => {});
-    await loadData(weekOffset);
+    await loadData(weekOffset, todayStr);
   };
 
   const handleDiscardActiveDraft = async () => {
     setDiscardDraftVisible(false);
     await clearActiveWorkoutDraft();
     await cancelRestEndNotification();
+    await endRestLiveActivity();
     setActiveDraft(null);
   };
 
@@ -237,6 +338,7 @@ export const HomeScreen: React.FC = () => {
     routineMap: routineById,
     endDate: activePlan?.endDate,
     weeklySchedule,
+    dateOverrides,
   });
 
   const projectedSelected =
@@ -250,6 +352,7 @@ export const HomeScreen: React.FC = () => {
           routineMap: routineById,
           endDate: activePlan?.endDate,
           weeklySchedule,
+          dateOverrides,
         })
       : null;
 
@@ -274,12 +377,13 @@ export const HomeScreen: React.FC = () => {
           routineMap: routineById,
           endDate: activePlan?.endDate,
           weeklySchedule,
+          dateOverrides,
         })
       : null;
 
     const projectedRingColor =
       projected?.kind === 'workout'
-        ? getGroupStyle(getGroupName(projected.routine.name)).color
+        ? getGroupStyle(getGroupName(projected.routine.name), Colors).color
         : Colors.sky;
 
     return (
@@ -300,7 +404,7 @@ export const HomeScreen: React.FC = () => {
             isSelected && styles.weekTextSelected,
           ]}
         >
-          {item.weekdayShort}
+          {item.weekdayShort.toUpperCase()}
         </Text>
         <Text
           style={[
@@ -315,7 +419,7 @@ export const HomeScreen: React.FC = () => {
         <View style={styles.weekDotRow}>
           {hasLogs ? (
             dayLogs.slice(0, 2).map((log, idx) => {
-              const grp = getGroupStyle(getGroupName(log.name));
+              const grp = getGroupStyle(getGroupName(log.name), Colors);
               return (
                 <View
                   key={idx}
@@ -402,10 +506,12 @@ export const HomeScreen: React.FC = () => {
                   styles.iconBtn,
                   { borderRadius: getNestedRadius(16, 1, 4, 11) },
                 ]}
-                onPress={() => navigation.navigate('Calendar')}
+                onPress={() => navigation.navigate('Settings')}
                 activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="Settings"
               >
-                <CalendarIcon size={18} color={Colors.textSecondary} />
+                <Settings size={18} color={Colors.textSecondary} />
               </TouchableOpacity>
             </GlassGroup>
           </GlassSurface>
@@ -470,7 +576,9 @@ export const HomeScreen: React.FC = () => {
           </TouchableOpacity>
         </View>
 
-        <View style={styles.weekStrip}>{weekDays.map(renderWeekDay)}</View>
+        <GlassSurface borderRadius={18} blurIntensity={45} style={styles.weekStrip}>
+          {weekDays.map(renderWeekDay)}
+        </GlassSurface>
 
         <GlassSurface borderRadius={14} blurIntensity={45} style={styles.weekVolumeBar}>
           <Text style={styles.weekVolumeLabel}>
@@ -492,7 +600,9 @@ export const HomeScreen: React.FC = () => {
           </Text>
           {isViewingToday && cycle.length > 0 ? (
             <TouchableOpacity onPress={() => setPointerModalVisible(true)}>
-              <Text style={styles.changeLink}>Change</Text>
+              <Text style={styles.changeLink}>
+                {hasActiveOverrides ? 'Shifted · Change' : 'Change'}
+              </Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -501,13 +611,13 @@ export const HomeScreen: React.FC = () => {
           hasCompletedToday ? (
             <View style={{ gap: 12 }}>
               {todayLogs.map((log) => {
-                const grp = getGroupStyle(getGroupName(log.name));
+                const grp = getGroupStyle(getGroupName(log.name), Colors);
                 return (
                   <View key={log.id} style={styles.completedTodayCard}>
                     <View style={styles.heroTopRow}>
                       <View style={styles.doneTodayPill}>
                         <Check size={12} color={Colors.success} strokeWidth={3} />
-                        <Text style={styles.doneTodayText}>DONE TODAY ✓</Text>
+                        <Text style={styles.doneTodayText}>DONE TODAY</Text>
                       </View>
                       <Text style={styles.completedTodayMeta}>
                         {log.durationMinutes} min · {formatVolume(log.totalVolume)}
@@ -525,7 +635,7 @@ export const HomeScreen: React.FC = () => {
                         style={{
                           color:
                             projectedTomorrow?.kind === 'workout'
-                              ? getGroupStyle(getGroupName(projectedTomorrow.routine.name)).color
+                              ? getGroupStyle(getGroupName(projectedTomorrow.routine.name), Colors).color
                               : Colors.sky,
                           fontWeight: '800',
                         }}
@@ -613,15 +723,15 @@ export const HomeScreen: React.FC = () => {
           ) : (
             (() => {
               const routine = nextUp.routine;
-              const grp = getGroupStyle(getGroupName(routine.name));
+              const grp = getGroupStyle(getGroupName(routine.name), Colors);
               const GroupIcon = grp.icon;
               const estMins = estimateRoutineMinutes(routine);
               return (
                 <View style={[styles.heroCard, { backgroundColor: grp.color }]}>
                   <View style={styles.heroTopRow}>
                     <View style={styles.heroPillDark}>
-                      <Text style={styles.heroPillDarkText}>
-                        {todayLogs.length > 0 ? 'Done today ✓ · Next up' : 'Next up'}
+                      <Text style={[styles.heroPillDarkText, { color: grp.textColor }]}>
+                        {todayLogs.length > 0 ? 'Done today · Next up' : 'Next up'}
                       </Text>
                     </View>
                     <View style={styles.heroDurationBubble}>
@@ -632,14 +742,16 @@ export const HomeScreen: React.FC = () => {
 
                   <View style={styles.heroBodyRow}>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.heroRoutineName}>{routine.name}</Text>
-                      <Text style={styles.heroMetaText}>
+                      <Text style={[styles.heroRoutineName, { color: grp.textColor }]}>
+                        {routine.name}
+                      </Text>
+                      <Text style={[styles.heroMetaText, { color: grp.textColor }]}>
                         {routine.exercises?.length || 0} exercises
                         {routine.description ? ` · ${routine.description}` : ''}
                       </Text>
                     </View>
                     <View style={styles.heroIconWrap}>
-                      <GroupIcon size={34} color={Colors.buttonText} strokeWidth={2.2} />
+                      <GroupIcon size={34} color={grp.textColor} strokeWidth={2.2} />
                     </View>
                   </View>
 
@@ -651,7 +763,7 @@ export const HomeScreen: React.FC = () => {
                     onPress={() => navigation.navigate('ActiveWorkout', { routineId: routine.id })}
                     activeOpacity={0.85}
                   >
-                    <Play size={16} color={Colors.text} fill={Colors.text} />
+                    <Play size={16} color={Colors.heroCtaText} fill={Colors.heroCtaText} />
                     <Text style={styles.heroStartText}>Start Workout</Text>
                   </TouchableOpacity>
                 </View>
@@ -669,7 +781,7 @@ export const HomeScreen: React.FC = () => {
           ) : (
             <View style={{ gap: 12 }}>
               {selectedDayLogs.map((log) => {
-                const grp = getGroupStyle(getGroupName(log.name));
+                const grp = getGroupStyle(getGroupName(log.name), Colors);
                 return (
                   <View key={log.id} style={styles.pastLogCard}>
                     <View style={styles.pastLogHeader}>
@@ -744,7 +856,7 @@ export const HomeScreen: React.FC = () => {
         ) : projectedSelected?.kind === 'workout' ? (
           (() => {
             const routine = projectedSelected.routine;
-            const grp = getGroupStyle(getGroupName(routine.name));
+            const grp = getGroupStyle(getGroupName(routine.name), Colors);
             const estMins = estimateRoutineMinutes(routine);
             const exList = routine.exercises || [];
             const visibleEx = exList.slice(0, 4);
@@ -754,7 +866,7 @@ export const HomeScreen: React.FC = () => {
               <View style={[styles.heroCard, { backgroundColor: grp.color }]}>
                 <View style={styles.heroTopRow}>
                   <View style={styles.heroPillDark}>
-                    <Text style={styles.heroPillDarkText}>
+                    <Text style={[styles.heroPillDarkText, { color: grp.textColor }]}>
                       SCHEDULED · {formatFriendlyDate(selectedDate).toUpperCase()}
                     </Text>
                   </View>
@@ -764,22 +876,25 @@ export const HomeScreen: React.FC = () => {
                   </View>
                 </View>
 
-                <Text style={styles.heroRoutineName}>{routine.name}</Text>
+                <Text style={[styles.heroRoutineName, { color: grp.textColor }]}>{routine.name}</Text>
 
                 {visibleEx.length > 0 ? (
                   <View style={styles.projectedExList}>
                     {visibleEx.map((re, idx) => (
                       <View key={re.id || idx} style={styles.projectedExRow}>
-                        <Text style={styles.projectedExName} numberOfLines={1}>
+                        <Text
+                          style={[styles.projectedExName, { color: grp.textColor }]}
+                          numberOfLines={1}
+                        >
                           {idx + 1}. {re.exercise?.name || re.exerciseId}
                         </Text>
-                        <Text style={styles.projectedExMeta}>
+                        <Text style={[styles.projectedExMeta, { color: grp.textColor }]}>
                           {re.targetSets}×{re.targetRepsMin === re.targetRepsMax ? re.targetRepsMin : `${re.targetRepsMin}-${re.targetRepsMax}`}
                         </Text>
                       </View>
                     ))}
                     {remainingEx > 0 ? (
-                      <Text style={styles.projectedMoreText}>
+                      <Text style={[styles.projectedMoreText, { color: grp.textColor }]}>
                         + {remainingEx} more exercise{remainingEx > 1 ? 's' : ''}
                       </Text>
                     ) : null}
@@ -856,7 +971,7 @@ export const HomeScreen: React.FC = () => {
 
             <View style={styles.planCardsList}>
               {filteredRoutines.map((routine) => {
-                const grp = getGroupStyle(getGroupName(routine.name));
+                const grp = getGroupStyle(getGroupName(routine.name), Colors);
                 const GroupIcon = grp.icon;
                 const estMins = estimateRoutineMinutes(routine);
                 const effectiveNextUpId =
@@ -876,17 +991,22 @@ export const HomeScreen: React.FC = () => {
                     activeOpacity={0.85}
                   >
                     <View style={styles.planCardLeftIcon}>
-                      <GroupIcon size={28} color={Colors.buttonText} strokeWidth={2.2} />
+                      <GroupIcon size={28} color={grp.textColor} strokeWidth={2.2} />
                     </View>
 
                     <View style={styles.planCardBody}>
                       <View style={styles.planCardTitleRow}>
-                        <Text style={styles.planCardName} numberOfLines={1}>
+                        <Text
+                          style={[styles.planCardName, { color: grp.textColor }]}
+                          numberOfLines={1}
+                        >
                           {routine.name}
                         </Text>
                         {weekdayTags.length > 0 ? (
                           <View style={styles.weekdayTag}>
-                            <Text style={styles.weekdayTagText}>{weekdayTags.join(' · ')}</Text>
+                            <Text style={[styles.weekdayTagText, { color: grp.textColor }]}>
+                              {weekdayTags.join(' · ')}
+                            </Text>
                           </View>
                         ) : null}
                         {isNext ? (
@@ -895,7 +1015,10 @@ export const HomeScreen: React.FC = () => {
                           </View>
                         ) : null}
                       </View>
-                      <Text style={styles.planCardMeta} numberOfLines={1}>
+                      <Text
+                        style={[styles.planCardMeta, { color: grp.textColor }]}
+                        numberOfLines={1}
+                      >
                         {routine.exercises?.length || 0} exercises · {estMins} mins
                       </Text>
                     </View>
@@ -904,7 +1027,7 @@ export const HomeScreen: React.FC = () => {
                       style={styles.planEditBtn}
                       onPress={() => navigation.navigate('RoutineEditor', { routineId: routine.id })}
                     >
-                      <Edit3 size={15} color={Colors.buttonText} />
+                      <Edit3 size={15} color={grp.textColor} />
                     </TouchableOpacity>
                   </TouchableOpacity>
                 );
@@ -929,12 +1052,55 @@ export const HomeScreen: React.FC = () => {
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>SET NEXT UP</Text>
+              <Text style={styles.modalTitle}>ADJUST SCHEDULE</Text>
               <TouchableOpacity onPress={() => setPointerModalVisible(false)}>
                 <X size={20} color={Colors.textSecondary} />
               </TouchableOpacity>
             </View>
-            <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ gap: 8 }}>
+
+            {/* Smart Schedule Shift Block */}
+            <View style={styles.shiftBox}>
+              <View style={styles.shiftBoxHeader}>
+                <Text style={styles.shiftEyebrow}>SHIFT THIS WEEK</Text>
+                {hasActiveOverrides ? (
+                  <TouchableOpacity style={styles.resetInlineBtn} onPress={handleResetSchedule}>
+                    <RotateCcw size={11} color={Colors.primary} />
+                    <Text style={styles.resetInlineText}>Reset</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+              <View style={styles.shiftBtnsRow}>
+                <Button
+                  title="Pull -1 Day"
+                  variant="secondary"
+                  size="sm"
+                  icon={<ArrowLeft size={13} color={Colors.text} />}
+                  onPress={() => handleShiftSchedule('pull')}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  title="Push +1 Day"
+                  variant="primary"
+                  size="sm"
+                  icon={<ArrowRight size={13} color={Colors.buttonText} />}
+                  onPress={() => handleShiftSchedule('push')}
+                  style={{ flex: 1 }}
+                />
+              </View>
+              {pushPreview ? (
+                <Text style={styles.shiftHintText} numberOfLines={2}>
+                  Push +1: {pushPreview.summary}
+                </Text>
+              ) : null}
+              {pullPreview ? (
+                <Text style={styles.shiftHintText} numberOfLines={2}>
+                  Pull -1: {pullPreview.summary}
+                </Text>
+              ) : null}
+            </View>
+
+            <Text style={styles.shiftSectionLabel}>OR PICK TODAY&apos;S WORKOUT</Text>
+            <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ gap: 8 }}>
               {cycle.map((slot, idx) => {
                 const isCurrent = nextUp?.pointer === idx;
                 const label = slot === 'rest' ? 'Rest Day' : routineNameMap.get(slot) || slot;
@@ -1088,53 +1254,54 @@ export const HomeScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  dateTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  dateTitle: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: Colors.text,
-  },
-  planSubtitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  headerIconsCluster: {
-    padding: 4,
-  },
-  headerIcons: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  iconBtn: {
-    width: 36,
-    height: 36,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+const createStyles = (Colors: ThemeColors, isLight: boolean) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: Colors.background,
+    },
+    scroll: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingHorizontal: 20,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 14,
+    },
+    dateTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    dateTitle: {
+      fontSize: 24,
+      fontWeight: '900',
+      color: Colors.text,
+    },
+    planSubtitle: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: Colors.textSecondary,
+      marginTop: 2,
+    },
+    headerIconsCluster: {
+      padding: 4,
+    },
+    headerIcons: {
+      flexDirection: 'row',
+      gap: 4,
+    },
+    iconBtn: {
+      width: 36,
+      height: 36,
+      backgroundColor: isLight ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.06)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
   bellActiveDot: {
     position: 'absolute',
     top: 8,
@@ -1178,7 +1345,8 @@ const styles = StyleSheet.create({
   weekStrip: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 6,
+    gap: 4,
+    padding: 6,
     marginBottom: 10,
   },
   weekVolumeBar: {
@@ -1201,26 +1369,27 @@ const styles = StyleSheet.create({
   },
   weekCell: {
     flex: 1,
-    backgroundColor: Colors.card,
-    borderRadius: 14,
-    paddingVertical: 10,
+    backgroundColor: 'transparent',
+    borderRadius: 12,
+    paddingVertical: 7,
     alignItems: 'center',
     borderWidth: 1.5,
-    borderColor: Colors.cardBorder,
-    gap: 4,
+    borderColor: 'transparent',
+    gap: 3,
   },
   weekCellToday: {
     borderColor: Colors.primaryBorder,
-    backgroundColor: Colors.cardElevated,
+    backgroundColor: Colors.primarySoft,
   },
   weekCellSelected: {
     backgroundColor: Colors.primary,
-    borderColor: Colors.text,
-    borderWidth: 2,
+    borderColor: Colors.primary,
+    borderWidth: 1.5,
   },
   weekDayLabel: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '700',
+    letterSpacing: 0.3,
     color: Colors.textMuted,
   },
   weekDayLabelToday: {
@@ -1239,22 +1408,22 @@ const styles = StyleSheet.create({
   },
   weekDotRow: {
     flexDirection: 'row',
-    height: 14,
+    height: 11,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
   },
   weekLogDot: {
-    width: 13,
-    height: 13,
-    borderRadius: 7,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   weekProjectedRing: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
     backgroundColor: 'transparent',
   },
   weekNextMarker: {
@@ -1420,7 +1589,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   projectedExList: {
-    backgroundColor: 'rgba(14, 15, 18, 0.12)',
+    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.14)' : 'rgba(14, 15, 18, 0.12)',
     borderRadius: 12,
     padding: 12,
     gap: 6,
@@ -1435,17 +1604,17 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     fontWeight: '800',
-    color: Colors.buttonText,
+    color: Colors.heroCardText,
   },
   projectedExMeta: {
     fontSize: 12,
     fontWeight: '700',
-    color: 'rgba(14, 15, 18, 0.75)',
+    opacity: 0.78,
   },
   projectedMoreText: {
     fontSize: 12,
     fontWeight: '700',
-    color: 'rgba(14, 15, 18, 0.72)',
+    opacity: 0.74,
     marginTop: 2,
   },
   heroCard: {
@@ -1459,7 +1628,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   heroPillDark: {
-    backgroundColor: 'rgba(14, 15, 18, 0.14)',
+    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.18)' : 'rgba(14, 15, 18, 0.14)',
     paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: 12,
@@ -1467,7 +1636,7 @@ const styles = StyleSheet.create({
   heroPillDarkText: {
     fontSize: 11,
     fontWeight: '800',
-    color: Colors.buttonText,
+    color: Colors.heroCardText,
   },
   heroDurationBubble: {
     width: 46,
@@ -1480,13 +1649,13 @@ const styles = StyleSheet.create({
   heroDurationNum: {
     fontSize: 13,
     fontWeight: '900',
-    color: Colors.buttonText,
+    color: '#141618',
     lineHeight: 15,
   },
   heroDurationUnit: {
     fontSize: 9,
     fontWeight: '700',
-    color: Colors.buttonText,
+    color: '#141618',
     lineHeight: 10,
   },
   heroBodyRow: {
@@ -1497,19 +1666,19 @@ const styles = StyleSheet.create({
   heroRoutineName: {
     fontSize: 24,
     fontWeight: '900',
-    color: Colors.buttonText,
+    color: Colors.heroCardText,
   },
   heroMetaText: {
     fontSize: 12,
     fontWeight: '600',
-    color: 'rgba(14, 15, 18, 0.72)',
+    opacity: 0.78,
     marginTop: 3,
   },
   heroIconWrap: {
     width: 58,
     height: 58,
     borderRadius: 18,
-    backgroundColor: 'rgba(14, 15, 18, 0.1)',
+    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.16)' : 'rgba(14, 15, 18, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1518,14 +1687,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: Colors.background,
+    backgroundColor: Colors.heroCtaBg,
     borderRadius: 14,
     paddingVertical: 13,
   },
   heroStartText: {
     fontSize: 15,
     fontWeight: '800',
-    color: Colors.text,
+    color: Colors.heroCtaText,
   },
   chipsRow: {
     gap: 8,
@@ -1569,7 +1738,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 14,
-    backgroundColor: 'rgba(14, 15, 18, 0.1)',
+    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.16)' : 'rgba(14, 15, 18, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1584,11 +1753,11 @@ const styles = StyleSheet.create({
   planCardName: {
     fontSize: 18,
     fontWeight: '900',
-    color: Colors.buttonText,
+    color: Colors.heroCardText,
     flexShrink: 1,
   },
   nextUpTag: {
-    backgroundColor: Colors.background,
+    backgroundColor: Colors.heroCtaBg,
     borderRadius: 8,
     paddingVertical: 2,
     paddingHorizontal: 7,
@@ -1596,10 +1765,10 @@ const styles = StyleSheet.create({
   nextUpTagText: {
     fontSize: 9,
     fontWeight: '900',
-    color: Colors.primary,
+    color: Colors.heroCtaText,
   },
   weekdayTag: {
-    backgroundColor: 'rgba(14, 15, 18, 0.14)',
+    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.18)' : 'rgba(14, 15, 18, 0.14)',
     borderRadius: 8,
     paddingVertical: 2,
     paddingHorizontal: 6,
@@ -1607,7 +1776,7 @@ const styles = StyleSheet.create({
   weekdayTagText: {
     fontSize: 9,
     fontWeight: '800',
-    color: Colors.buttonText,
+    color: Colors.heroCardText,
   },
   completedTodayActions: {
     flexDirection: 'row',
@@ -1636,16 +1805,66 @@ const styles = StyleSheet.create({
   planCardMeta: {
     fontSize: 12,
     fontWeight: '600',
-    color: 'rgba(14, 15, 18, 0.72)',
+    opacity: 0.78,
     marginTop: 2,
   },
   planEditBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: 'rgba(255, 255, 255, 0.55)',
+    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.55)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  shiftBox: {
+    backgroundColor: Colors.cardElevated,
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    gap: 8,
+  },
+  shiftBoxHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  shiftEyebrow: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: Colors.textSecondary,
+    letterSpacing: 0.8,
+  },
+  resetInlineBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    backgroundColor: Colors.primarySoft,
+  },
+  resetInlineText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Colors.primary,
+  },
+  shiftBtnsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  shiftHintText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+    lineHeight: 16,
+  },
+  shiftSectionLabel: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: Colors.textMuted,
+    letterSpacing: 0.8,
+    marginTop: 2,
   },
   modalOverlay: {
     flex: 1,

@@ -23,7 +23,8 @@ import {
   X,
   Zap,
 } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
@@ -51,6 +52,8 @@ interface EditableExerciseGroup {
 }
 
 export const CalendarDayScreen: React.FC = () => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const insets = useSafeAreaInsets();
@@ -461,7 +464,8 @@ export const CalendarDayScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,

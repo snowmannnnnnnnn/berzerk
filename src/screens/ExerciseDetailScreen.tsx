@@ -3,7 +3,8 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Trophy, Flame, Dumbbell, Award, Zap } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Card } from '../components/Card';
 import { Badge } from '../components/Badge';
 import { ChartLine } from '../components/ChartLine';
@@ -14,6 +15,8 @@ import { calculateRepMax } from '../utils/prCalculator';
 import { Exercise, PersonalRecord } from '../types';
 
 export const ExerciseDetailScreen: React.FC = () => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const route = useRoute<any>();
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
@@ -135,7 +138,8 @@ export const ExerciseDetailScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,

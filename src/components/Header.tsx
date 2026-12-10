@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useThemedStyles } from '../theme/ThemeContext';
 import { GlassSurface } from './GlassSurface';
 
 interface HeaderProps {
@@ -15,6 +16,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ title, subtitle, safeTop = true, rightAction }) => {
+  const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   const topPad = safeTop ? Math.max(16, insets.top + 8) : 6;
 
@@ -35,11 +37,11 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, safeTop = true,
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) => ({
   container: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    justifyContent: 'space-between' as const,
     paddingHorizontal: 20,
     paddingBottom: 14,
     gap: 12,
@@ -50,7 +52,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 28,
-    fontWeight: '900',
+    fontWeight: '900' as const,
     color: Colors.text,
     letterSpacing: -0.4,
   },
@@ -58,12 +60,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.textSecondary,
     marginTop: 3,
-    fontWeight: '500',
+    fontWeight: '500' as const,
   },
   rightGlass: {
     width: 38,
     height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
   },
 });

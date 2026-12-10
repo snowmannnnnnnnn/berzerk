@@ -13,7 +13,8 @@ import {
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Save, Plus, Trash2, ArrowLeft, Check, Search, X } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { KeyboardDoneBar, useKeyboardHeight } from '../components/KeyboardDoneBar';
@@ -35,6 +36,8 @@ interface EditableRoutineExercise extends Omit<RoutineExercise, 'id' | 'routineI
 }
 
 export const RoutineEditorScreen: React.FC = () => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const insets = useSafeAreaInsets();
@@ -449,7 +452,8 @@ export const RoutineEditorScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,

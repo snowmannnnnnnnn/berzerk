@@ -14,7 +14,8 @@ import {
 import { useIsFocused } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import { ChevronDown } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getNestedRadius } from '../theme/radius';
 import { GlassSurface } from './GlassSurface';
 
@@ -68,6 +69,8 @@ interface KeyboardDoneBarProps {
 }
 
 const KeyboardDonePillInner: React.FC = () => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const { height: windowHeight } = useWindowDimensions();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const translateY = useRef(new Animated.Value(0)).current;
@@ -168,22 +171,22 @@ export const KeyboardDoneBar: React.FC<KeyboardDoneBarProps> = ({ inModal = fals
   return inModal ? <KeyboardDonePillInner /> : <FocusedKeyboardDoneBar />;
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) => ({
   overlay: {
-    position: 'absolute',
+    position: 'absolute' as const,
     left: 0,
     right: 0,
     bottom: 10,
     paddingHorizontal: 16,
-    alignItems: 'flex-end',
+    alignItems: 'flex-end' as const,
     zIndex: 999,
   },
   pillGlass: {
     padding: 5,
   },
   doneBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
     gap: 4,
     backgroundColor: Colors.primary,
     paddingVertical: 7,
@@ -191,7 +194,7 @@ const styles = StyleSheet.create({
   },
   doneText: {
     fontSize: 13,
-    fontWeight: '900',
+    fontWeight: '900' as const,
     color: Colors.buttonText,
   },
 });

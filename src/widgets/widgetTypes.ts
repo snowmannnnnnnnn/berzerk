@@ -19,6 +19,18 @@ export interface BerzerkWidgetSnapshot {
   completedSummary: string;
   completedDurationLabel: string;
   tomorrowLabel: string;
+  tomorrowShortLabel: string;
+  sessionMetaLabel: string;
+  weeklyVolumeLabel: string;
+  weeklyVolumeDeltaLabel: string;
+  weeklyVolumeDeltaPos: boolean;
+  streakLabel: string;
+  latestPrTitle: string;
+  latestPrValue: string;
+  fourthTileLabel: string;
+  fourthTileValue: string;
+  fourthTileSub: string;
+  weekSplitLabels: string[];
   exerciseCount: number;
   totalWorkingSets: number;
   exercises: WidgetExercisePreview[];
@@ -30,7 +42,7 @@ export const FALLBACK_WIDGET_SNAPSHOT: BerzerkWidgetSnapshot = {
   dayLabel: 'DAY 1',
   title: 'BERZERK',
   badge: 'LIFT',
-  accentHex: '#D7F36B',
+  accentHex: '#91A8C0',
   weekLabel: 'Wk 1',
   cycleCompleted: 0,
   cycleTotal: 6,
@@ -41,6 +53,18 @@ export const FALLBACK_WIDGET_SNAPSHOT: BerzerkWidgetSnapshot = {
   completedSummary: '',
   completedDurationLabel: '',
   tomorrowLabel: '',
+  tomorrowShortLabel: '',
+  sessionMetaLabel: 'Open BERZERK to load your plan',
+  weeklyVolumeLabel: '0 kg',
+  weeklyVolumeDeltaLabel: 'This week',
+  weeklyVolumeDeltaPos: true,
+  streakLabel: 'Start cycle',
+  latestPrTitle: 'Log a lift to track PRs',
+  latestPrValue: '—',
+  fourthTileLabel: 'WEEKLY SETS',
+  fourthTileValue: '0 sets',
+  fourthTileSub: 'Mon–Sun',
+  weekSplitLabels: ['—', '—', '—', '—', '—', '—', '—'],
   exerciseCount: 0,
   totalWorkingSets: 0,
   exercises: [

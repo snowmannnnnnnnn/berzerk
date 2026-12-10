@@ -4,7 +4,8 @@ import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import { ArrowLeft, Upload, CheckCircle2, AlertCircle, FileCode2, Download, BookOpen } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
@@ -14,6 +15,8 @@ import { PlanFileV1, PlanValidationError } from '../plan/planTypes';
 import { exportLlmGuideMarkdown, exportStarterTemplateJson } from '../plan/planTemplate';
 
 export const PlanImportScreen: React.FC = () => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const [fileName, setFileName] = useState<string | null>(null);
@@ -279,7 +282,8 @@ export const PlanImportScreen: React.FC = () => {
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,

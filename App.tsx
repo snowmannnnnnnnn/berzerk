@@ -11,6 +11,7 @@ import {
 import {
   NavigationContainer,
   DarkTheme,
+  DefaultTheme,
   createNavigationContainerRef,
 } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -19,7 +20,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Flame } from 'lucide-react-native';
 
-import { Colors } from './src/theme/colors';
+import { Colors, ThemeColors } from './src/theme/colors';
+import { ThemeProvider, useTheme, useThemedStyles } from './src/theme/ThemeContext';
 import { initializeDatabase } from './src/database/db';
 import { syncDailyWorkoutNotification } from './src/utils/notifications';
 import { syncBerzerkWidgets } from './src/widgets/syncWidgets';
@@ -84,38 +86,26 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
-const CustomDarkTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: Colors.background,
-    card: Colors.backgroundSecondary,
-    text: Colors.text,
-    border: Colors.cardBorder,
-    primary: Colors.primary,
-  },
-};
-
-const TabNavigator = () => {
-  return (
-    <Tab.Navigator
-      tabBar={(props) => <PillTabBar {...props} />}
-      screenOptions={{
-        headerShown: false,
-        animation: 'fade',
-      }}
-    >
-      <Tab.Screen name="Home" component={HomeScreen} />
-      <Tab.Screen name="Calendar" component={CalendarScreen} />
-      <Tab.Screen name="WorkoutsLibrary" component={WorkoutsLibraryScreen} />
-      <Tab.Screen name="Metrics" component={MetricsScreen} />
-    </Tab.Navigator>
-  );
-};
-
-export default function App() {
+function AppRoot() {
+  const { colors: Colors, isLight } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [isReady, setIsReady] = useState(false);
   const [fatalJsError, setFatalJsError] = useState<string | null>(null);
+
+  const navTheme = React.useMemo(() => {
+    const base = isLight ? DefaultTheme : DarkTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        background: Colors.background,
+        card: Colors.backgroundSecondary,
+        text: Colors.text,
+        border: Colors.cardBorder,
+        primary: Colors.primary,
+      },
+    };
+  }, [Colors, isLight]);
 
   useEffect(() => {
     const errorUtils = (globalThis as any).ErrorUtils;
@@ -190,7 +180,7 @@ export default function App() {
   if (fatalJsError) {
     return (
       <View style={styles.errorContainer}>
-        <StatusBar barStyle="light-content" />
+        <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} />
         <View style={styles.errorCard}>
           <Text style={styles.errorTitle}>Startup Error</Text>
           <Text style={styles.errorBody} numberOfLines={12}>
@@ -212,7 +202,7 @@ export default function App() {
     return (
       <SafeAreaProvider>
         <View style={styles.splashContainer}>
-          <StatusBar barStyle="light-content" />
+          <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} />
           <Flame size={48} color={Colors.primary} />
           <Text style={styles.splashTitle}>BERZERK</Text>
           <Text style={styles.splashSubtitle}>FORGING STRENGTH</Text>
@@ -228,14 +218,14 @@ export default function App() {
         <GestureHandlerRootView style={{ flex: 1, backgroundColor: Colors.background }}>
           <NavigationContainer
             ref={navigationRef}
-            theme={CustomDarkTheme}
+            theme={navTheme}
             onReady={() => {
               Linking.getInitialURL()
                 .then((url) => handleDeepLink(url))
                 .catch(() => {});
             }}
           >
-            <StatusBar barStyle="light-content" />
+            <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} />
             <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
               <Stack.Screen
                 name="MainTabs"
@@ -271,7 +261,33 @@ export default function App() {
   );
 }
 
-const styles = StyleSheet.create({
+const TabNavigator = () => {
+  return (
+    <Tab.Navigator
+      tabBar={(props) => <PillTabBar {...props} />}
+      screenOptions={{
+        headerShown: false,
+        animation: 'fade',
+      }}
+    >
+      <Tab.Screen name="Home" component={HomeScreen} />
+      <Tab.Screen name="Calendar" component={CalendarScreen} />
+      <Tab.Screen name="WorkoutsLibrary" component={WorkoutsLibraryScreen} />
+      <Tab.Screen name="Metrics" component={MetricsScreen} />
+    </Tab.Navigator>
+  );
+};
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AppRoot />
+    </ThemeProvider>
+  );
+}
+
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   splashContainer: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -332,3 +348,5 @@ const styles = StyleSheet.create({
     color: Colors.buttonText,
   },
 });
+
+const styles = createStyles(Colors);

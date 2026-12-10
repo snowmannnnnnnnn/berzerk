@@ -1,9 +1,31 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, Platform, Keyboard, TouchableOpacity } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TextInput,
+  Platform,
+  Keyboard,
+  TouchableOpacity,
+  Modal,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { Scale, Plus, Trophy, ChevronRight, BarChart3, Trash2, Settings } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import {
+  Scale,
+  Plus,
+  Trophy,
+  ChevronRight,
+  BarChart3,
+  Trash2,
+  Layers,
+  X,
+  Upload,
+  ShieldCheck,
+} from 'lucide-react-native';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
@@ -13,18 +35,29 @@ import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { BodyMetricRepository } from '../database/repositories/bodyMetricRepository';
 import { PRRepository } from '../database/repositories/prRepository';
 import { WorkoutLogRepository, VolumeStats } from '../database/repositories/workoutLogRepository';
+import { syncBerzerkWidgets } from '../widgets/syncWidgets';
 import { getTodayDateString, formatDate } from '../utils/dateUtils';
 import { formatVolume } from '../utils/prCalculator';
 import { BodyMetric, PersonalRecord } from '../types';
 
+type ProgressTileKey = 'volume' | 'prs' | 'weight' | 'splits';
+
 export const MetricsScreen: React.FC = () => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
+
+  const [activeTile, setActiveTile] = useState<ProgressTileKey>('volume');
+  const [logModalVisible, setLogModalVisible] = useState(false);
+
   const [prs, setPrs] = useState<PersonalRecord[]>([]);
   const [metrics, setMetrics] = useState<BodyMetric[]>([]);
   const [volumeStats, setVolumeStats] = useState<VolumeStats | null>(null);
-  const [rollingData, setRollingData] = useState<{ date: string; value: number; secondaryValue?: number }[]>([]);
+  const [rollingData, setRollingData] = useState<
+    { date: string; value: number; secondaryValue?: number }[]
+  >([]);
   const [weightInput, setWeightInput] = useState('');
   const [waistInput, setWaistInput] = useState('');
   const [chestInput, setChestInput] = useState('');
@@ -64,11 +97,19 @@ export const MetricsScreen: React.FC = () => {
     }, [])
   );
 
+  const openLogModal = () => {
+    setFeedback(null);
+    setLogModalVisible(true);
+  };
+
   const handleSaveMetric = async () => {
     setFeedback(null);
     const numWeight = parseFloat(weightInput);
     if (!numWeight || numWeight <= 0) {
-      setFeedback({ text: 'Enter a valid body weight in kg (e.g. 78.5) to log today\'s entry.', isError: true });
+      setFeedback({
+        text: "Enter a valid body weight in kg (e.g. 78.5) to log today's entry.",
+        isError: true,
+      });
       return;
     }
 
@@ -82,203 +123,472 @@ export const MetricsScreen: React.FC = () => {
       thighsCm: parseFloat(thighsInput) || undefined,
     });
 
+    setWaistInput('');
+    setChestInput('');
+    setArmsInput('');
+    setThighsInput('');
+    setLogModalVisible(false);
+    setActiveTile('weight');
     setFeedback({ text: `Logged ${numWeight} kg for ${selectedDate}.` });
+    syncBerzerkWidgets().catch(() => {});
     loadData();
   };
 
   const handleDeleteMetric = async (id: string, dateLabel: string) => {
     await BodyMetricRepository.delete(id);
     setFeedback({ text: `Deleted entry for ${dateLabel}.` });
+    syncBerzerkWidgets().catch(() => {});
     loadData();
   };
 
   const currentWeight = metrics[0]?.weightKg || 0;
   const currentRolling = rollingData[rollingData.length - 1]?.secondaryValue || currentWeight;
+  const latestPr = prs[0];
+  const topSplit = volumeStats?.volumeByGroup[0];
+  const weekDelta = volumeStats?.weekDeltaPercent;
 
   return (
     <View style={styles.container}>
       <AmbientBackdrop />
       <Header
         title="Progress"
-        subtitle="Personal records & bodyweight trends"
+        subtitle="Tap any tile to inspect"
         rightAction={{
-          icon: <Settings size={19} color={Colors.textSecondary} />,
-          onPress: () => navigation.navigate('Settings'),
+          icon: <Plus size={19} color={Colors.primary} strokeWidth={2.5} />,
+          onPress: openLogModal,
         }}
       />
 
       <ScrollView
         style={styles.contentScroll}
-        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: 100 + insets.bottom + (keyboardHeight > 0 ? keyboardHeight + 40 : 0) },
+          { paddingBottom: 100 + insets.bottom },
         ]}
       >
-        {/* Training Volume Section */}
-        <View style={styles.sectionHeaderRow}>
-          <BarChart3 size={16} color={Colors.primary} />
-          <Text style={styles.sectionHeader}>TRAINING VOLUME</Text>
+        {feedback && !logModalVisible ? (
+          <View style={styles.toastBanner}>
+            <Text style={[styles.toastText, feedback.isError && { color: Colors.danger }]}>
+              {feedback.text}
+            </Text>
+            <TouchableOpacity onPress={() => setFeedback(null)} hitSlop={8}>
+              <X size={14} color={Colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {/* 2x2 Summary Tile Grid */}
+        <View style={styles.tileGrid}>
+          {/* Row 1 */}
+          <View style={styles.tileRow}>
+            <TouchableOpacity
+              style={[styles.tile, activeTile === 'volume' && styles.tileActive]}
+              onPress={() => setActiveTile('volume')}
+              activeOpacity={0.82}
+            >
+              <View style={styles.tileTop}>
+                <Text style={styles.tileLabel}>VOLUME</Text>
+                <View style={[styles.tileIconBox, { backgroundColor: Colors.primarySoft }]}>
+                  <BarChart3 size={14} color={Colors.primary} />
+                </View>
+              </View>
+              <View>
+                <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
+                  {formatVolume(volumeStats?.thisWeekVolume ?? 0)}
+                </Text>
+                {weekDelta !== null && weekDelta !== undefined ? (
+                  <Text
+                    style={[
+                      styles.tileSub,
+                      { color: weekDelta >= 0 ? Colors.success : Colors.danger, fontWeight: '700' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {weekDelta >= 0 ? `+${weekDelta}%` : `${weekDelta}%`} vs last wk
+                  </Text>
+                ) : (
+                  <Text style={styles.tileSub} numberOfLines={1}>
+                    This week · Mon–Sun
+                  </Text>
+                )}
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.tile, activeTile === 'prs' && styles.tileActive]}
+              onPress={() => setActiveTile('prs')}
+              activeOpacity={0.82}
+            >
+              <View style={styles.tileTop}>
+                <Text style={styles.tileLabel}>RECORDS</Text>
+                <View style={[styles.tileIconBox, { backgroundColor: Colors.goldGlow }]}>
+                  <Trophy size={14} color={Colors.gold} />
+                </View>
+              </View>
+              <View>
+                <Text style={styles.tileValue} numberOfLines={1}>
+                  {prs.length} PR{prs.length === 1 ? '' : 's'}
+                </Text>
+                <Text style={styles.tileSub} numberOfLines={1}>
+                  {latestPr ? `${latestPr.exerciseName} · ${latestPr.value} kg` : 'No PRs logged yet'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+
+          {/* Row 2 */}
+          <View style={styles.tileRow}>
+            <TouchableOpacity
+              style={[styles.tile, activeTile === 'weight' && styles.tileActive]}
+              onPress={() => setActiveTile('weight')}
+              activeOpacity={0.82}
+            >
+              <View style={styles.tileTop}>
+                <Text style={styles.tileLabel}>BODYWEIGHT</Text>
+                <View style={[styles.tileIconBox, { backgroundColor: Colors.inputBg }]}>
+                  <Scale size={14} color={Colors.sky} />
+                </View>
+              </View>
+              <View>
+                <Text style={styles.tileValue} numberOfLines={1}>
+                  {currentWeight > 0 ? `${currentWeight} kg` : '—'}
+                </Text>
+                <Text style={styles.tileSub} numberOfLines={1}>
+                  {currentRolling > 0 ? `7d avg · ${currentRolling} kg` : 'Tap + to log weight'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.tile, activeTile === 'splits' && styles.tileActive]}
+              onPress={() => setActiveTile('splits')}
+              activeOpacity={0.82}
+            >
+              <View style={styles.tileTop}>
+                <Text style={styles.tileLabel}>SPLITS</Text>
+                <View style={[styles.tileIconBox, { backgroundColor: Colors.accentSoft }]}>
+                  <Layers size={14} color={Colors.accent} />
+                </View>
+              </View>
+              <View>
+                <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
+                  {formatVolume(volumeStats?.allTimeVolume ?? 0, { allowTonnes: true })}
+                </Text>
+                <Text style={styles.tileSub} numberOfLines={1}>
+                  {volumeStats?.totalWorkouts ?? 0} workout
+                  {volumeStats?.totalWorkouts === 1 ? '' : 's'}
+                  {topSplit ? ` · ${topSplit.group}` : ''}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </View>
         </View>
 
-        <Card style={styles.volumeSummaryCard}>
-          <View style={styles.volumeTileRow}>
-            <View style={styles.volumeTile}>
-              <Text style={styles.volumeTileLabel}>ALL-TIME</Text>
-              <Text style={[styles.volumeTileVal, { color: Colors.primary }]}>
-                {formatVolume(volumeStats?.allTimeVolume ?? 0, { allowTonnes: true })}
-              </Text>
-              <Text style={styles.volumeTileSub}>
-                {volumeStats?.totalWorkouts ?? 0} workout{volumeStats?.totalWorkouts === 1 ? '' : 's'}
-              </Text>
-            </View>
-
-            <View style={styles.divider} />
-
-            <View style={styles.volumeTile}>
-              <Text style={styles.volumeTileLabel}>THIS WEEK</Text>
-              <Text style={styles.volumeTileVal}>
-                {formatVolume(volumeStats?.thisWeekVolume ?? 0)}
-              </Text>
-              {volumeStats?.weekDeltaPercent !== null && volumeStats?.weekDeltaPercent !== undefined ? (
+        {/* Focused Detail Panel */}
+        {activeTile === 'volume' ? (
+          <Card style={styles.detailCard}>
+            <View style={styles.detailHeader}>
+              <Text style={styles.detailTitle}>TRAINING VOLUME</Text>
+              {weekDelta !== null && weekDelta !== undefined ? (
                 <View
                   style={[
-                    styles.volumeDeltaPill,
-                    volumeStats.weekDeltaPercent >= 0
-                      ? styles.volumeDeltaPos
-                      : styles.volumeDeltaNeg,
+                    styles.deltaPill,
+                    weekDelta >= 0 ? styles.deltaPillPos : styles.deltaPillNeg,
                   ]}
                 >
                   <Text
                     style={[
-                      styles.volumeDeltaText,
-                      {
-                        color:
-                          volumeStats.weekDeltaPercent >= 0 ? Colors.success : Colors.danger,
-                      },
+                      styles.deltaPillText,
+                      { color: weekDelta >= 0 ? Colors.success : Colors.danger },
                     ]}
                   >
-                    {volumeStats.weekDeltaPercent >= 0
-                      ? `+${volumeStats.weekDeltaPercent}%`
-                      : `${volumeStats.weekDeltaPercent}%`}{' '}
-                    vs last wk
+                    {weekDelta >= 0 ? `+${weekDelta}%` : `${weekDelta}%`} vs last wk
                   </Text>
                 </View>
-              ) : (
-                <Text style={styles.volumeTileSub}>Mon–Sun</Text>
-              )}
+              ) : null}
             </View>
 
-            <View style={styles.divider} />
-
-            <View style={styles.volumeTile}>
-              <Text style={styles.volumeTileLabel}>THIS MONTH</Text>
-              <Text style={styles.volumeTileVal}>
-                {formatVolume(volumeStats?.thisMonthVolume ?? 0)}
-              </Text>
-              <Text style={styles.volumeTileSub}>Cumulative</Text>
+            <View style={styles.statStrip}>
+              <View style={styles.statStripItem}>
+                <Text style={styles.statStripLabel}>ALL-TIME</Text>
+                <Text style={[styles.statStripVal, { color: Colors.primary }]}>
+                  {formatVolume(volumeStats?.allTimeVolume ?? 0, { allowTonnes: true })}
+                </Text>
+                <Text style={styles.statStripSub}>
+                  {volumeStats?.totalWorkouts ?? 0} session{volumeStats?.totalWorkouts === 1 ? '' : 's'}
+                </Text>
+              </View>
+              <View style={styles.stripDivider} />
+              <View style={styles.statStripItem}>
+                <Text style={styles.statStripLabel}>THIS WEEK</Text>
+                <Text style={styles.statStripVal}>
+                  {formatVolume(volumeStats?.thisWeekVolume ?? 0)}
+                </Text>
+                <Text style={styles.statStripSub}>Mon–Sun</Text>
+              </View>
+              <View style={styles.stripDivider} />
+              <View style={styles.statStripItem}>
+                <Text style={styles.statStripLabel}>THIS MONTH</Text>
+                <Text style={styles.statStripVal}>
+                  {formatVolume(volumeStats?.thisMonthVolume ?? 0)}
+                </Text>
+                <Text style={styles.statStripSub}>Cumulative</Text>
+              </View>
             </View>
-          </View>
-        </Card>
 
-        <Card style={styles.chartCard}>
-          <ChartLine
-            data={volumeStats?.weeklyTrend || []}
-            height={180}
-            color={Colors.primary}
-            unit="kg"
-            title="WEEKLY VOLUME (8 WKS)"
-          />
-        </Card>
-
-        {volumeStats && volumeStats.volumeByGroup.length > 0 ? (
-          <Card style={styles.volumeGroupCard}>
-            <Text style={styles.volumeGroupTitle}>VOLUME BY SPLIT</Text>
-            <View style={{ gap: 10 }}>
-              {(() => {
-                const maxGroupVol = Math.max(
-                  1,
-                  ...volumeStats.volumeByGroup.map((g) => g.volume)
-                );
-                return volumeStats.volumeByGroup.map((item) => (
-                  <View key={item.group} style={styles.volumeGroupRow}>
-                    <View style={styles.volumeGroupHeader}>
-                      <View style={styles.volumeGroupLeft}>
-                        <View style={[styles.volumeGroupDot, { backgroundColor: item.color }]} />
-                        <Text style={styles.volumeGroupName}>{item.group}</Text>
-                      </View>
-                      <Text style={styles.volumeGroupAmount}>
-                        {formatVolume(item.volume)} · {item.percentage}%
-                      </Text>
-                    </View>
-                    <View style={styles.volumeTrack}>
-                      <View
-                        style={[
-                          styles.volumeFill,
-                          {
-                            width: `${Math.max(4, Math.round((item.volume / maxGroupVol) * 100))}%`,
-                            backgroundColor: item.color,
-                          },
-                        ]}
-                      />
-                    </View>
-                  </View>
-                ));
-              })()}
-            </View>
+            <ChartLine
+              data={volumeStats?.weeklyTrend || []}
+              height={185}
+              color={Colors.primary}
+              unit="kg"
+              title="WEEKLY VOLUME (8 WKS)"
+            />
           </Card>
         ) : null}
 
-        {/* Personal Records Section */}
-        <View style={styles.sectionHeaderRow}>
-          <Trophy size={16} color={Colors.gold} />
-          <Text style={styles.sectionHeader}>PERSONAL RECORDS ({prs.length})</Text>
-        </View>
-
-        {prs.length === 0 ? (
-          <Card style={styles.emptyPrCard}>
-            <Text style={styles.emptyPrText}>
-              No PRs recorded yet. Complete sets during a workout to automatically track 1RM and weight records.
-            </Text>
-          </Card>
-        ) : (
-          <View style={styles.prList}>
-            {prs.map((pr) => (
-              <Card
-                key={pr.id}
-                style={styles.prCard}
-                onPress={() => navigation.navigate('ExerciseDetail', { exerciseId: pr.exerciseId })}
+        {activeTile === 'prs' ? (
+          <Card style={styles.detailCard}>
+            <View style={styles.detailHeader}>
+              <Text style={styles.detailTitle}>PERSONAL RECORDS ({prs.length})</Text>
+              <TouchableOpacity
+                style={styles.headerActionPill}
+                onPress={() => navigation.navigate('Settings')}
+                activeOpacity={0.75}
               >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.prExerciseName}>{pr.exerciseName}</Text>
-                  <Text style={styles.prMetaText}>
-                    {pr.prType === 'best_1rm' ? 'Estimated 1RM' : 'Heaviest Weight'} • {pr.weight} kg × {pr.reps} reps
+                <Upload size={12} color={Colors.primary} />
+                <Text style={styles.headerActionPillText}>Import History</Text>
+              </TouchableOpacity>
+            </View>
+
+            {prs.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Text style={styles.emptyText}>
+                  No PRs recorded yet. Complete sets during a workout (or import past lifts from Settings) to track 1RM and weight records.
+                </Text>
+              </View>
+            ) : (
+              <View>
+                {prs.map((pr, idx) => (
+                  <TouchableOpacity
+                    key={pr.id}
+                    style={[styles.listRow, idx > 0 && styles.listRowBorder]}
+                    onPress={() =>
+                      navigation.navigate('ExerciseDetail', { exerciseId: pr.exerciseId })
+                    }
+                    activeOpacity={0.75}
+                  >
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={styles.prExerciseName} numberOfLines={1}>
+                        {pr.exerciseName}
+                      </Text>
+                      <Text style={styles.prMetaText} numberOfLines={1}>
+                        {pr.prType === 'best_1rm' ? 'Estimated 1RM' : 'Heaviest Weight'} •{' '}
+                        {pr.weight} kg × {pr.reps} reps
+                      </Text>
+                    </View>
+                    <View style={styles.prRight}>
+                      <Text style={styles.prValue}>{pr.value} kg</Text>
+                      <ChevronRight size={15} color={Colors.textSecondary} />
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </Card>
+        ) : null}
+
+        {activeTile === 'weight' ? (
+          <>
+            <Card style={styles.detailCard}>
+              <View style={styles.detailHeader}>
+                <Text style={styles.detailTitle}>WEIGHT TREND</Text>
+                <TouchableOpacity
+                  style={styles.headerActionPill}
+                  onPress={openLogModal}
+                  activeOpacity={0.75}
+                >
+                  <Plus size={12} color={Colors.primary} />
+                  <Text style={styles.headerActionPillText}>Log Weight</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.statsSummaryRow}>
+                <View style={styles.statBox}>
+                  <Text style={styles.statLabel}>LATEST WEIGHT</Text>
+                  <Text style={styles.statValue}>
+                    {currentWeight > 0 ? `${currentWeight} kg` : '—'}
                   </Text>
                 </View>
-                <View style={styles.prRight}>
-                  <Text style={styles.prValue}>{pr.value} kg</Text>
-                  <ChevronRight size={16} color={Colors.textSecondary} />
+                <View style={styles.stripDivider} />
+                <View style={styles.statBox}>
+                  <Text style={styles.statLabel}>7-DAY MOVING AVG</Text>
+                  <Text style={[styles.statValue, { color: Colors.gold }]}>
+                    {currentRolling > 0 ? `${currentRolling} kg` : '—'}
+                  </Text>
                 </View>
-              </Card>
-            ))}
-          </View>
-        )}
+              </View>
 
-        {/* Bodyweight Quick Log Card */}
-        <Text style={styles.sectionHeader}>BODYWEIGHT & MEASUREMENTS</Text>
-        <Card style={styles.logCard}>
-          <View style={styles.logCardHeader}>
-            <View style={styles.logHeaderLeft}>
-              <Scale size={18} color={Colors.primary} />
-              <Text style={styles.logCardTitle}>LOG TODAY'S WEIGHT</Text>
+              <Text style={styles.chartLegend}>
+                Accent = Daily Weight • Gold = 7-Day Rolling Trend
+              </Text>
+
+              <ChartLine
+                data={rollingData}
+                height={185}
+                color={Colors.primary}
+                secondaryColor={Colors.gold}
+                unit="kg"
+                title="WEIGHT PROGRESSION"
+              />
+            </Card>
+
+            <Card style={styles.detailCard}>
+              <View style={styles.detailHeader}>
+                <Text style={styles.detailTitle}>LOGGED ENTRIES ({metrics.length})</Text>
+              </View>
+              {metrics.length === 0 ? (
+                <Text style={styles.emptyText}>No weight entries logged yet.</Text>
+              ) : (
+                metrics.map((m, idx) => (
+                  <View key={m.id} style={[styles.listRow, idx > 0 && styles.listRowBorder]}>
+                    <View>
+                      <Text style={styles.tableDateText}>{formatDate(m.dateString)}</Text>
+                      {m.waistCm || m.chestCm || m.armsCm || m.thighsCm ? (
+                        <Text style={styles.tableMeasureSub}>
+                          {[
+                            m.waistCm ? `Waist ${m.waistCm}cm` : null,
+                            m.chestCm ? `Chest ${m.chestCm}cm` : null,
+                            m.armsCm ? `Arms ${m.armsCm}cm` : null,
+                            m.thighsCm ? `Thighs ${m.thighsCm}cm` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' • ')}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <View style={styles.tableRightRow}>
+                      <Text style={styles.tableWeightText}>{m.weightKg} kg</Text>
+                      <TouchableOpacity
+                        style={styles.metricDeleteBtn}
+                        onPress={() => handleDeleteMetric(m.id, formatDate(m.dateString))}
+                        activeOpacity={0.75}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Delete metric ${m.dateString}`}
+                      >
+                        <Trash2 size={14} color={Colors.danger} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))
+              )}
+            </Card>
+          </>
+        ) : null}
+
+        {activeTile === 'splits' ? (
+          <Card style={styles.detailCard}>
+            <View style={styles.detailHeader}>
+              <Text style={styles.detailTitle}>VOLUME BY SPLIT</Text>
+              <TouchableOpacity
+                style={styles.headerActionPill}
+                onPress={() => navigation.navigate('Settings')}
+                activeOpacity={0.75}
+              >
+                <ShieldCheck size={12} color={Colors.primary} />
+                <Text style={styles.headerActionPillText}>Backup &amp; Data</Text>
+              </TouchableOpacity>
             </View>
-            <Text style={styles.dateLabel}>{formatDate(selectedDate)}</Text>
-          </View>
 
-          <Text style={styles.inputFieldLabel}>BODY WEIGHT (KG)</Text>
+            {!volumeStats || volumeStats.volumeByGroup.length === 0 ? (
+              <Text style={styles.emptyText}>
+                Complete workouts to see how your training volume distributes across Push, Pull, Legs, and other splits.
+              </Text>
+            ) : (
+              <View style={{ gap: 12 }}>
+                {(() => {
+                  const maxGroupVol = Math.max(
+                    1,
+                    ...volumeStats.volumeByGroup.map((g) => g.volume)
+                  );
+                  return volumeStats.volumeByGroup.map((item) => (
+                    <View key={item.group} style={styles.volumeGroupRow}>
+                      <View style={styles.volumeGroupHeader}>
+                        <View style={styles.volumeGroupLeft}>
+                          <View
+                            style={[styles.volumeGroupDot, { backgroundColor: item.color }]}
+                          />
+                          <Text style={styles.volumeGroupName}>{item.group}</Text>
+                        </View>
+                        <Text style={styles.volumeGroupAmount}>
+                          {formatVolume(item.volume)} · {item.percentage}%
+                        </Text>
+                      </View>
+                      <View style={styles.volumeTrack}>
+                        <View
+                          style={[
+                            styles.volumeFill,
+                            {
+                              width: `${Math.max(4, Math.round((item.volume / maxGroupVol) * 100))}%`,
+                              backgroundColor: item.color,
+                            },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                  ));
+                })()}
+              </View>
+            )}
+          </Card>
+        ) : null}
+      </ScrollView>
 
-          <View style={styles.inputRow}>
+      {/* Slide-Up Log Bodyweight & Measurements Modal */}
+      <Modal
+        visible={logModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setLogModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => {
+              Keyboard.dismiss();
+              setLogModalVisible(false);
+            }}
+          />
+          <View
+            style={[
+              styles.modalSheet,
+              {
+                paddingBottom:
+                  Math.max(24, insets.bottom + 12) + (keyboardHeight > 0 ? keyboardHeight : 0),
+              },
+            ]}
+          >
+            <View style={styles.modalHandle} />
+            <View style={styles.modalHeader}>
+              <View style={styles.logHeaderLeft}>
+                <Scale size={18} color={Colors.primary} />
+                <View>
+                  <Text style={styles.modalTitle}>Log Bodyweight</Text>
+                  <Text style={styles.modalDateSub}>{formatDate(selectedDate)}</Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                style={styles.modalCloseBtn}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setLogModalVisible(false);
+                }}
+              >
+                <X size={16} color={Colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.inputFieldLabel}>BODY WEIGHT (KG)</Text>
             <View style={styles.weightInputWrapper}>
               <TextInput
                 style={styles.weightInput}
@@ -291,472 +601,499 @@ export const MetricsScreen: React.FC = () => {
               <Text style={styles.unitLabel}>KG</Text>
             </View>
 
+            {feedback && logModalVisible ? (
+              <Text style={[styles.feedbackText, feedback.isError && { color: Colors.danger }]}>
+                {feedback.text}
+              </Text>
+            ) : null}
+
+            <Text style={styles.measurementsTitle}>OPTIONAL MEASUREMENTS (CM)</Text>
+            <View style={styles.measurementsGrid}>
+              <View style={styles.measureCol}>
+                <Text style={styles.measureLabel}>WAIST</Text>
+                <TextInput
+                  style={styles.measureInput}
+                  keyboardType="decimal-pad"
+                  placeholder="cm"
+                  placeholderTextColor={Colors.textMuted}
+                  value={waistInput}
+                  onChangeText={setWaistInput}
+                />
+              </View>
+              <View style={styles.measureCol}>
+                <Text style={styles.measureLabel}>CHEST</Text>
+                <TextInput
+                  style={styles.measureInput}
+                  keyboardType="decimal-pad"
+                  placeholder="cm"
+                  placeholderTextColor={Colors.textMuted}
+                  value={chestInput}
+                  onChangeText={setChestInput}
+                />
+              </View>
+              <View style={styles.measureCol}>
+                <Text style={styles.measureLabel}>ARMS</Text>
+                <TextInput
+                  style={styles.measureInput}
+                  keyboardType="decimal-pad"
+                  placeholder="cm"
+                  placeholderTextColor={Colors.textMuted}
+                  value={armsInput}
+                  onChangeText={setArmsInput}
+                />
+              </View>
+              <View style={styles.measureCol}>
+                <Text style={styles.measureLabel}>THIGHS</Text>
+                <TextInput
+                  style={styles.measureInput}
+                  keyboardType="decimal-pad"
+                  placeholder="cm"
+                  placeholderTextColor={Colors.textMuted}
+                  value={thighsInput}
+                  onChangeText={setThighsInput}
+                />
+              </View>
+            </View>
+
             <Button
-              title="LOG ENTRY"
+              title="SAVE ENTRY"
               variant="primary"
               size="md"
               icon={<Plus size={16} color={Colors.buttonText} />}
               onPress={handleSaveMetric}
+              style={{ width: '100%' }}
             />
           </View>
-
-          {feedback ? (
-            <Text style={[styles.feedbackText, feedback.isError && { color: Colors.danger }]}>
-              {feedback.text}
-            </Text>
-          ) : null}
-
-          <Text style={styles.measurementsTitle}>OPTIONAL MEASUREMENTS (CM):</Text>
-          <View style={styles.measurementsGrid}>
-            <View style={styles.measureCol}>
-              <Text style={styles.measureLabel}>WAIST</Text>
-              <TextInput
-                style={styles.measureInput}
-                keyboardType="decimal-pad"
-                placeholder="cm"
-                placeholderTextColor={Colors.textMuted}
-                value={waistInput}
-                onChangeText={setWaistInput}
-              />
-            </View>
-            <View style={styles.measureCol}>
-              <Text style={styles.measureLabel}>CHEST</Text>
-              <TextInput
-                style={styles.measureInput}
-                keyboardType="decimal-pad"
-                placeholder="cm"
-                placeholderTextColor={Colors.textMuted}
-                value={chestInput}
-                onChangeText={setChestInput}
-              />
-            </View>
-            <View style={styles.measureCol}>
-              <Text style={styles.measureLabel}>ARMS</Text>
-              <TextInput
-                style={styles.measureInput}
-                keyboardType="decimal-pad"
-                placeholder="cm"
-                placeholderTextColor={Colors.textMuted}
-                value={armsInput}
-                onChangeText={setArmsInput}
-              />
-            </View>
-            <View style={styles.measureCol}>
-              <Text style={styles.measureLabel}>THIGHS</Text>
-              <TextInput
-                style={styles.measureInput}
-                keyboardType="decimal-pad"
-                placeholder="cm"
-                placeholderTextColor={Colors.textMuted}
-                value={thighsInput}
-                onChangeText={setThighsInput}
-              />
-            </View>
-          </View>
-        </Card>
-
-        {/* Rolling Average & Weight Graph */}
-        <Card style={styles.chartCard}>
-          <View style={styles.statsSummaryRow}>
-            <View style={styles.statBox}>
-              <Text style={styles.statLabel}>LATEST WEIGHT</Text>
-              <Text style={styles.statValue}>
-                {currentWeight > 0 ? `${currentWeight} kg` : '—'}
-              </Text>
-            </View>
-            <View style={styles.divider} />
-            <View style={styles.statBox}>
-              <Text style={styles.statLabel}>7-DAY MOVING AVG</Text>
-              <Text style={[styles.statValue, { color: Colors.gold }]}>
-                {currentRolling > 0 ? `${currentRolling} kg` : '—'}
-              </Text>
-            </View>
-          </View>
-
-          <Text style={styles.chartLegend}>
-            Lime = Daily Weight • Gold = 7-Day Rolling Trend
-          </Text>
-
-          <ChartLine
-            data={rollingData}
-            height={190}
-            color={Colors.primary}
-            secondaryColor={Colors.gold}
-            unit="kg"
-            title="WEIGHT PROGRESSION TREND"
-          />
-        </Card>
-
-        <Text style={styles.sectionHeader}>LOGGED ENTRIES ({metrics.length})</Text>
-        <Card style={styles.tableCard}>
-          {metrics.length === 0 ? (
-            <Text style={styles.emptyTableText}>No weight entries logged yet.</Text>
-          ) : (
-            metrics.map((m, idx) => (
-              <View key={m.id} style={[styles.tableRow, idx > 0 && styles.tableRowBorder]}>
-                <View>
-                  <Text style={styles.tableDateText}>{formatDate(m.dateString)}</Text>
-                  {m.waistCm || m.chestCm ? (
-                    <Text style={styles.tableMeasureSub}>
-                      Waist: {m.waistCm || '—'}cm • Chest: {m.chestCm || '—'}cm
-                    </Text>
-                  ) : null}
-                </View>
-                <View style={styles.tableRightRow}>
-                  <Text style={styles.tableWeightText}>{m.weightKg} kg</Text>
-                  <TouchableOpacity
-                    style={styles.metricDeleteBtn}
-                    onPress={() => handleDeleteMetric(m.id, formatDate(m.dateString))}
-                    activeOpacity={0.75}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete metric ${m.dateString}`}
-                  >
-                    <Trash2 size={14} color={Colors.danger} />
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ))
-          )}
-        </Card>
-      </ScrollView>
-      <KeyboardDoneBar label="Body metrics" />
+          <KeyboardDoneBar inModal label="Body metrics" />
+        </View>
+      </Modal>
     </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  contentScroll: {
-    flex: 1,
-  },
-  content: {
-    padding: 20,
-    paddingBottom: 110,
-    gap: 14,
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sectionHeader: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    letterSpacing: 1,
-    marginTop: 4,
-  },
-  emptyPrCard: {
-    padding: 16,
-  },
-  emptyPrText: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    lineHeight: 18,
-  },
-  prList: {
-    gap: 8,
-  },
-  prCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 14,
-  },
-  prExerciseName: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-  prMetaText: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  prRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  prValue: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: Colors.gold,
-  },
-  logCard: {
-    padding: 18,
-    gap: 12,
-  },
-  logCardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  logHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  logCardTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: 0.5,
-  },
-  dateLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.primary,
-  },
-  inputFieldLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    letterSpacing: 0.6,
-  },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  weightInputWrapper: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.inputBg,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderColor: Colors.inputBorder,
-  },
-  weightInput: {
-    flex: 1,
-    paddingVertical: 12,
-    fontSize: 22,
-    fontWeight: '900',
-    color: Colors.text,
-  },
-  unitLabel: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-  },
-  feedbackText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.primary,
-  },
-  measurementsTitle: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    letterSpacing: 0.5,
-    marginTop: 4,
-  },
-  measurementsGrid: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  measureCol: {
-    flex: 1,
-  },
-  measureLabel: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    marginBottom: 4,
-    textAlign: 'center',
-  },
-  measureInput: {
-    backgroundColor: Colors.inputBg,
-    borderRadius: 8,
-    paddingVertical: 6,
-    color: Colors.text,
-    fontSize: 12,
-    fontWeight: '700',
-    textAlign: 'center',
-    borderWidth: 1,
-    borderColor: Colors.inputBorder,
-  },
-  chartCard: {
-    padding: 18,
-  },
-  statsSummaryRow: {
-    flexDirection: 'row',
-    backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-  },
-  statBox: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  divider: {
-    width: 1,
-    backgroundColor: Colors.cardBorder,
-  },
-  statLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    marginBottom: 2,
-  },
-  statValue: {
-    fontSize: 18,
-    fontWeight: '900',
-    color: Colors.text,
-  },
-  chartLegend: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    fontWeight: '600',
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-  tableCard: {
-    padding: 14,
-  },
-  tableRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  tableRowBorder: {
-    borderTopWidth: 1,
-    borderTopColor: Colors.cardBorder,
-  },
-  tableDateText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  tableMeasureSub: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  tableWeightText: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Colors.primary,
-  },
-  emptyTableText: {
-    textAlign: 'center',
-    color: Colors.textSecondary,
-    paddingVertical: 20,
-    fontSize: 13,
-  },
-  volumeSummaryCard: {
-    padding: 14,
-  },
-  volumeTileRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-  },
-  volumeTile: {
-    flex: 1,
-    alignItems: 'center',
-    paddingHorizontal: 4,
-    gap: 3,
-  },
-  volumeTileLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    letterSpacing: 0.5,
-  },
-  volumeTileVal: {
-    fontSize: 15,
-    fontWeight: '900',
-    color: Colors.text,
-    textAlign: 'center',
-  },
-  volumeTileSub: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: Colors.textMuted,
-  },
-  volumeDeltaPill: {
-    paddingVertical: 2,
-    paddingHorizontal: 6,
-    borderRadius: 6,
-  },
-  volumeDeltaPos: {
-    backgroundColor: 'rgba(48, 209, 88, 0.14)',
-  },
-  volumeDeltaNeg: {
-    backgroundColor: 'rgba(255, 69, 58, 0.14)',
-  },
-  volumeDeltaText: {
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  volumeGroupCard: {
-    padding: 16,
-    gap: 12,
-  },
-  volumeGroupTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: Colors.text,
-    letterSpacing: 0.5,
-  },
-  volumeGroupRow: {
-    gap: 5,
-  },
-  volumeGroupHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  volumeGroupLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  volumeGroupDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  volumeGroupName: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-  volumeGroupAmount: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: Colors.textSecondary,
-  },
-  volumeTrack: {
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: Colors.cardElevated,
-    overflow: 'hidden',
-  },
-  volumeFill: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  tableRightRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  metricDeleteBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255, 69, 58, 0.14)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: Colors.background,
+    },
+    contentScroll: {
+      flex: 1,
+    },
+    content: {
+      padding: 20,
+      paddingTop: 10,
+      gap: 14,
+    },
+    toastBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: Colors.card,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: Colors.cardBorder,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      gap: 10,
+    },
+    toastText: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '700',
+      color: Colors.success,
+    },
+    tileGrid: {
+      gap: 11,
+    },
+    tileRow: {
+      flexDirection: 'row',
+      gap: 11,
+    },
+    tile: {
+      flex: 1,
+      backgroundColor: Colors.card,
+      borderRadius: 20,
+      borderWidth: 1.5,
+      borderColor: Colors.cardBorder,
+      padding: 14,
+      minHeight: 114,
+      justifyContent: 'space-between',
+    },
+    tileActive: {
+      borderColor: Colors.primary,
+      backgroundColor: Colors.cardElevated,
+    },
+    tileTop: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 10,
+    },
+    tileLabel: {
+      fontSize: 10.5,
+      fontWeight: '800',
+      letterSpacing: 0.6,
+      color: Colors.textSecondary,
+    },
+    tileIconBox: {
+      width: 28,
+      height: 28,
+      borderRadius: 9,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    tileValue: {
+      fontSize: 21,
+      fontWeight: '900',
+      color: Colors.text,
+      letterSpacing: -0.4,
+    },
+    tileSub: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: Colors.textSecondary,
+      marginTop: 3,
+    },
+    detailCard: {
+      padding: 16,
+      borderRadius: 20,
+    },
+    detailHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 14,
+      gap: 8,
+    },
+    detailTitle: {
+      fontSize: 12,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+      color: Colors.textSecondary,
+    },
+    headerActionPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: Colors.primarySoft,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+    },
+    headerActionPillText: {
+      fontSize: 11,
+      fontWeight: '800',
+      color: Colors.primary,
+    },
+    deltaPill: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 8,
+    },
+    deltaPillPos: {
+      backgroundColor: Colors.successGlow,
+    },
+    deltaPillNeg: {
+      backgroundColor: 'rgba(255, 69, 58, 0.14)',
+    },
+    deltaPillText: {
+      fontSize: 11,
+      fontWeight: '800',
+    },
+    statStrip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: Colors.inputBg,
+      borderRadius: 14,
+      paddingVertical: 12,
+      paddingHorizontal: 8,
+      marginBottom: 14,
+    },
+    statStripItem: {
+      flex: 1,
+      alignItems: 'center',
+      paddingHorizontal: 4,
+    },
+    statStripLabel: {
+      fontSize: 9.5,
+      fontWeight: '800',
+      color: Colors.textMuted,
+      letterSpacing: 0.5,
+      marginBottom: 4,
+    },
+    statStripVal: {
+      fontSize: 15,
+      fontWeight: '900',
+      color: Colors.text,
+    },
+    statStripSub: {
+      fontSize: 10.5,
+      fontWeight: '600',
+      color: Colors.textSecondary,
+      marginTop: 2,
+    },
+    stripDivider: {
+      width: 1,
+      height: 36,
+      backgroundColor: Colors.cardBorder,
+    },
+    emptyBox: {
+      paddingVertical: 8,
+    },
+    emptyText: {
+      fontSize: 13,
+      color: Colors.textSecondary,
+      lineHeight: 19,
+    },
+    listRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 11,
+    },
+    listRowBorder: {
+      borderTopWidth: 1,
+      borderTopColor: Colors.cardBorder,
+    },
+    prExerciseName: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: Colors.text,
+    },
+    prMetaText: {
+      fontSize: 11.5,
+      color: Colors.textSecondary,
+      marginTop: 2,
+    },
+    prRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    prValue: {
+      fontSize: 15,
+      fontWeight: '900',
+      color: Colors.primary,
+    },
+    statsSummaryRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-around',
+      marginBottom: 12,
+      paddingBottom: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: Colors.cardBorder,
+    },
+    statBox: {
+      alignItems: 'center',
+      flex: 1,
+    },
+    statLabel: {
+      fontSize: 10,
+      fontWeight: '800',
+      color: Colors.textMuted,
+      letterSpacing: 0.5,
+    },
+    statValue: {
+      fontSize: 20,
+      fontWeight: '900',
+      color: Colors.text,
+      marginTop: 3,
+    },
+    chartLegend: {
+      fontSize: 11,
+      color: Colors.textSecondary,
+      textAlign: 'center',
+      marginBottom: 10,
+    },
+    tableDateText: {
+      fontSize: 13.5,
+      fontWeight: '700',
+      color: Colors.text,
+    },
+    tableMeasureSub: {
+      fontSize: 11,
+      color: Colors.textSecondary,
+      marginTop: 2,
+    },
+    tableWeightText: {
+      fontSize: 14.5,
+      fontWeight: '900',
+      color: Colors.primary,
+    },
+    tableRightRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    metricDeleteBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 9,
+      backgroundColor: 'rgba(255, 69, 58, 0.14)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    volumeGroupRow: {
+      gap: 6,
+    },
+    volumeGroupHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    volumeGroupLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    volumeGroupDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+    },
+    volumeGroupName: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: Colors.text,
+    },
+    volumeGroupAmount: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: Colors.textSecondary,
+    },
+    volumeTrack: {
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: Colors.inputBg,
+      overflow: 'hidden',
+    },
+    volumeFill: {
+      height: '100%',
+      borderRadius: 4,
+    },
+    // Slide-up Modal
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: 'rgba(0, 0, 0, 0.58)',
+      justifyContent: 'flex-end',
+    },
+    modalSheet: {
+      backgroundColor: Colors.card,
+      borderTopLeftRadius: 26,
+      borderTopRightRadius: 26,
+      borderTopWidth: 1,
+      borderColor: Colors.cardBorder,
+      paddingHorizontal: 20,
+      paddingTop: 12,
+    },
+    modalHandle: {
+      width: 38,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: Colors.textMuted,
+      opacity: 0.4,
+      alignSelf: 'center',
+      marginBottom: 14,
+    },
+    modalHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 16,
+    },
+    logHeaderLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    modalTitle: {
+      fontSize: 17,
+      fontWeight: '900',
+      color: Colors.text,
+    },
+    modalDateSub: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: Colors.textSecondary,
+      marginTop: 1,
+    },
+    modalCloseBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: 10,
+      backgroundColor: Colors.inputBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    inputFieldLabel: {
+      fontSize: 10.5,
+      fontWeight: '800',
+      color: Colors.textSecondary,
+      letterSpacing: 0.6,
+      marginBottom: 6,
+    },
+    weightInputWrapper: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: Colors.inputBg,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: Colors.inputBorder,
+      paddingHorizontal: 14,
+      height: 48,
+      marginBottom: 12,
+    },
+    weightInput: {
+      flex: 1,
+      color: Colors.text,
+      fontSize: 20,
+      fontWeight: '900',
+    },
+    unitLabel: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: Colors.textSecondary,
+    },
+    feedbackText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: Colors.success,
+      marginBottom: 10,
+    },
+    measurementsTitle: {
+      fontSize: 10.5,
+      fontWeight: '800',
+      color: Colors.textSecondary,
+      letterSpacing: 0.6,
+      marginBottom: 8,
+    },
+    measurementsGrid: {
+      flexDirection: 'row',
+      gap: 8,
+      marginBottom: 16,
+    },
+    measureCol: {
+      flex: 1,
+      alignItems: 'center',
+    },
+    measureLabel: {
+      fontSize: 9.5,
+      fontWeight: '700',
+      color: Colors.textMuted,
+      marginBottom: 4,
+    },
+    measureInput: {
+      width: '100%',
+      backgroundColor: Colors.inputBg,
+      color: Colors.text,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: Colors.inputBorder,
+      paddingVertical: 8,
+      textAlign: 'center',
+      fontSize: 13,
+      fontWeight: '700',
+    },
+  });

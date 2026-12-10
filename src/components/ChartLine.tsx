@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, Dimensions } from 'react-native';
 import Svg, { Path, Circle, Line, Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 
 interface DataPoint {
   date: string;
@@ -21,11 +22,15 @@ interface ChartLineProps {
 export const ChartLine: React.FC<ChartLineProps> = ({
   data,
   height = 180,
-  color = Colors.primary,
-  secondaryColor = Colors.gold,
+  color,
+  secondaryColor,
   unit = 'kg',
   title,
 }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+  const lineColor = color || Colors.primary;
+  const lineSecondary = secondaryColor || Colors.gold;
   if (data.length === 0) {
     return (
       <View style={[styles.emptyContainer, { height }]}>
@@ -106,8 +111,8 @@ export const ChartLine: React.FC<ChartLineProps> = ({
       <Svg width={chartWidth} height={height}>
         <Defs>
           <LinearGradient id="chartGlow" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={color} stopOpacity="0.35" />
-            <Stop offset="1" stopColor={color} stopOpacity="0.0" />
+            <Stop offset="0" stopColor={lineColor} stopOpacity="0.35" />
+            <Stop offset="1" stopColor={lineColor} stopOpacity="0.0" />
           </LinearGradient>
         </Defs>
 
@@ -140,14 +145,14 @@ export const ChartLine: React.FC<ChartLineProps> = ({
         <Path d={areaD} fill="url(#chartGlow)" />
 
         {/* Main Line */}
-        <Path d={pathD} fill="none" stroke={color} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+        <Path d={pathD} fill="none" stroke={lineColor} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
 
         {/* Secondary Line (e.g. Rolling Avg) */}
         {secPathD ? (
           <Path
             d={secPathD}
             fill="none"
-            stroke={secondaryColor}
+            stroke={lineSecondary}
             strokeWidth={2}
             strokeDasharray="5 5"
             strokeLinecap="round"
@@ -165,8 +170,8 @@ export const ChartLine: React.FC<ChartLineProps> = ({
               cx={x}
               cy={y}
               r={isLast ? 6 : 4}
-              fill={isLast ? color : Colors.cardElevated}
-              stroke={color}
+              fill={isLast ? lineColor : Colors.cardElevated}
+              stroke={lineColor}
               strokeWidth={2}
             />
           );
@@ -185,7 +190,8 @@ export const ChartLine: React.FC<ChartLineProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   container: {
     alignItems: 'center',
     width: '100%',

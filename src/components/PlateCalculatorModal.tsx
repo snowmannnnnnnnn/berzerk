@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, TextInput, ScrollView } from 'react-native';
 import { Disc, X } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getNestedRadius } from '../theme/radius';
 import { GlassSurface } from './GlassSurface';
 import { KeyboardDoneBar } from './KeyboardDoneBar';
@@ -20,6 +21,8 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
   targetWeight = 100,
   unit = 'kg',
 }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [weight, setWeight] = useState(targetWeight.toString());
   const [currentUnit, setCurrentUnit] = useState<'kg' | 'lbs'>(unit);
 
@@ -140,7 +143,8 @@ const getPlateColor = (plate: number, unit: 'kg' | 'lbs') => {
   }
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.85)',

@@ -5,7 +5,8 @@ import ReanimatedSwipeable, {
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import * as Haptics from 'expo-haptics';
 import { Trash2 } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 
 interface SwipeableSetRowProps {
   canDelete: boolean;
@@ -18,6 +19,8 @@ export const SwipeableSetRow: React.FC<SwipeableSetRowProps> = ({
   onDelete,
   children,
 }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const swipeRef = useRef<SwipeableMethods>(null);
 
   if (!canDelete) {
@@ -64,7 +67,8 @@ export const SwipeableSetRow: React.FC<SwipeableSetRowProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   rightActionWrap: {
     justifyContent: 'center',
     paddingLeft: 10,

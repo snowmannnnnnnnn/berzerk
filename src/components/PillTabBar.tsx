@@ -12,7 +12,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import * as Haptics from 'expo-haptics';
 import { Home, Calendar, Dumbbell, TrendingUp } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getNestedRadius } from '../theme/radius';
 import { GlassSurface } from './GlassSurface';
 
@@ -24,6 +25,8 @@ const TAB_CONFIG: Record<string, { label: string; Icon: typeof Home }> = {
 };
 
 export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const [trackWidth, setTrackWidth] = useState(0);
@@ -166,7 +169,8 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
       <GlassSurface
         interactive
         borderRadius={32}
-        blurIntensity={65}
+        blurIntensity={68}
+        tintColor={Colors.navGlassTint}
         style={[styles.pill, { width: pillWidth }]}
       >
         <GestureDetector gesture={panGesture}>
@@ -217,8 +221,8 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
                 >
                   <IconComp
                     size={19}
-                    color={isFocused ? Colors.buttonText : Colors.textSecondary}
-                    strokeWidth={isFocused ? 2.4 : 2}
+                    color={isFocused ? Colors.buttonText : Colors.navUnselectedIcon}
+                    strokeWidth={isFocused ? 2.4 : 2.1}
                   />
                   <Text
                     style={[styles.tabLabel, isFocused && styles.tabLabelActive]}
@@ -236,23 +240,23 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors, isLight: boolean) => ({
   wrapper: {
-    position: 'absolute',
+    position: 'absolute' as const,
     left: 0,
     right: 0,
-    alignItems: 'center',
+    alignItems: 'center' as const,
   },
   pill: {
     padding: 6,
   },
   track: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    position: 'relative',
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    position: 'relative' as const,
   },
   activeSlider: {
-    position: 'absolute',
+    position: 'absolute' as const,
     left: 0,
     top: 0,
     bottom: 0,
@@ -261,18 +265,22 @@ const styles = StyleSheet.create({
   tabBtn: {
     flex: 1,
     height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
     gap: 2,
     zIndex: 1,
   },
   tabLabel: {
     fontSize: 10,
-    fontWeight: '700',
-    color: Colors.textSecondary,
+    fontWeight: '700' as const,
+    color: Colors.navUnselectedLabel,
+    textShadowColor: isLight ? 'transparent' : 'rgba(0, 0, 0, 0.35)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
   },
   tabLabelActive: {
-    fontWeight: '800',
+    fontWeight: '800' as const,
     color: Colors.buttonText,
+    textShadowColor: 'transparent',
   },
 });

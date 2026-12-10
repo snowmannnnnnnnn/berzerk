@@ -362,6 +362,7 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
   await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(nextPointer));
   await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
   await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE);
+  await SettingsRepository.remove(SETTINGS_KEYS.DATE_OVERRIDES);
 
   try {
     const notifMod = require('../utils/notifications') as typeof import('../utils/notifications');

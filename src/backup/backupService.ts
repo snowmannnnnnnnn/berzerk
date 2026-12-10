@@ -820,4 +820,10 @@ export async function restoreBackupPayload(backup: BerzerkBackupV1): Promise<voi
   await PRRepository.rebuildAllFromLogs();
   syncDailyWorkoutNotification().catch(() => {});
   syncBerzerkWidgets().catch(() => {});
+  try {
+    const laMod = require('../widgets/liveActivityManager') as typeof import('../widgets/liveActivityManager');
+    laMod.endRestLiveActivity().catch(() => {});
+  } catch {
+    // ignore
+  }
 }

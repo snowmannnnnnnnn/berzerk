@@ -1,9 +1,31 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Modal,
+  AppState,
+} from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronLeft, ChevronRight, Clock, Zap, Dumbbell, Award, Moon } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Zap,
+  Dumbbell,
+  Award,
+  Moon,
+  ArrowLeft,
+  ArrowRight,
+  RotateCcw,
+  CalendarClock,
+  X,
+} from 'lucide-react-native';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
@@ -12,35 +34,78 @@ import { WorkoutLogRepository } from '../database/repositories/workoutLogReposit
 import { CycleRepository } from '../database/repositories/cycleRepository';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { PlanRepository } from '../database/repositories/planRepository';
-import { formatDate, formatFriendlyDate, generateMonthGrid, getTodayDateString, toLocalDateString } from '../utils/dateUtils';
+import { syncBerzerkWidgets } from '../widgets/syncWidgets';
+import {
+  formatDate,
+  formatFriendlyDate,
+  generateMonthGrid,
+  getTodayDateString,
+  toLocalDateString,
+} from '../utils/dateUtils';
 import { estimateRoutineMinutes } from '../utils/restRules';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
-import { getProjectionAnchorDate, projectScheduleForDate } from '../utils/scheduleProjection';
+import {
+  DateOverrides,
+  getProjectionAnchorDate,
+  projectScheduleForDate,
+  ShiftScheduleResult,
+} from '../utils/scheduleProjection';
 import { WeeklySchedule } from '../plan/planTypes';
 import { PlanMeta, Routine, WorkoutLog } from '../types';
 
 export const CalendarScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
-  const todayStr = getTodayDateString();
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
+
+  const [todayStr, setTodayStr] = useState(() => getTodayDateString());
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth() + 1);
-  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateString());
   const [logsByDate, setLogsByDate] = useState<Map<string, WorkoutLog[]>>(new Map());
   const [cycle, setCycle] = useState<string[]>([]);
   const [cyclePointer, setCyclePointer] = useState(0);
   const [weeklySchedule, setWeeklySchedule] = useState<WeeklySchedule | null>(null);
+  const [dateOverrides, setDateOverrides] = useState<DateOverrides>({});
+  const [hasActiveOverrides, setHasActiveOverrides] = useState(false);
+  const [pushPreview, setPushPreview] = useState<ShiftScheduleResult | null>(null);
+  const [pullPreview, setPullPreview] = useState<ShiftScheduleResult | null>(null);
+  const [shiftModalVisible, setShiftModalVisible] = useState(false);
   const [routineMap, setRoutineMap] = useState<Map<string, Routine>>(new Map());
   const [activePlan, setActivePlan] = useState<PlanMeta | null>(null);
 
-  const loadData = async () => {
-    const [allLogs, cyc, ptr, ws, activeRoutines, plan] = await Promise.all([
+  const loadData = useCallback(async () => {
+    const freshToday = getTodayDateString();
+    setTodayStr((prev) => {
+      if (prev !== freshToday) {
+        setSelectedDate((sel) => (sel === prev ? freshToday : sel));
+      }
+      return freshToday;
+    });
+
+    const [
+      allLogs,
+      cyc,
+      ptr,
+      ws,
+      overrides,
+      activeOverrides,
+      activeRoutines,
+      plan,
+      pushPrev,
+      pullPrev,
+    ] = await Promise.all([
       WorkoutLogRepository.getAll(),
       CycleRepository.getCycle(),
       CycleRepository.getPointer(),
       CycleRepository.getWeeklySchedule(),
+      CycleRepository.getDateOverrides(),
+      CycleRepository.hasActiveDateOverrides(),
       RoutineRepository.getAll(false),
       PlanRepository.getActivePlan(),
+      CycleRepository.previewScheduleShift('push'),
+      CycleRepository.previewScheduleShift('pull'),
     ]);
     const map = new Map<string, WorkoutLog[]>();
     for (const log of allLogs) {
@@ -53,15 +118,44 @@ export const CalendarScreen: React.FC = () => {
     setCycle(cyc);
     setCyclePointer(ptr);
     setWeeklySchedule(ws);
+    setDateOverrides(overrides);
+    setHasActiveOverrides(activeOverrides);
+    setPushPreview(pushPrev);
+    setPullPreview(pullPrev);
     setRoutineMap(new Map(activeRoutines.map((r) => [r.id, r])));
     setActivePlan(plan);
-  };
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       loadData();
-    }, [currentYear, currentMonth])
+    }, [loadData, currentYear, currentMonth])
   );
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        loadData();
+      }
+    });
+    return () => sub.remove();
+  }, [loadData]);
+
+  const handleShiftSchedule = async (direction: 'push' | 'pull') => {
+    if (direction === 'push') {
+      await CycleRepository.shiftScheduleForwardOneDay();
+    } else {
+      await CycleRepository.pullScheduleBackOneDay();
+    }
+    syncBerzerkWidgets().catch(() => {});
+    await loadData();
+  };
+
+  const handleResetSchedule = async () => {
+    await CycleRepository.resetScheduleOverrides();
+    syncBerzerkWidgets().catch(() => {});
+    await loadData();
+  };
 
   const handlePrevMonth = () => {
     if (currentMonth === 1) {
@@ -97,6 +191,7 @@ export const CalendarScreen: React.FC = () => {
           routineMap,
           endDate: activePlan?.endDate,
           weeklySchedule,
+          dateOverrides,
         })
       : null;
   const monthNames = [
@@ -108,7 +203,27 @@ export const CalendarScreen: React.FC = () => {
   return (
     <View style={styles.container}>
       <AmbientBackdrop />
-      <Header title="Calendar" subtitle="Completed workouts & upcoming schedule" />
+      <Header
+        title="Calendar"
+        subtitle={
+          hasActiveOverrides
+            ? 'Schedule shifted · Tap icon to adjust'
+            : 'Completed workouts & upcoming schedule'
+        }
+        rightAction={
+          cycle.length > 0
+            ? {
+                icon: (
+                  <CalendarClock
+                    size={18}
+                    color={hasActiveOverrides ? Colors.primary : Colors.textSecondary}
+                  />
+                ),
+                onPress: () => setShiftModalVisible(true),
+              }
+            : undefined
+        }
+      />
 
       <ScrollView
         style={styles.contentScroll}
@@ -151,6 +266,7 @@ export const CalendarScreen: React.FC = () => {
                         routineMap,
                         endDate: activePlan?.endDate,
                         weeklySchedule,
+                        dateOverrides,
                       })
                     : null;
 
@@ -180,7 +296,7 @@ export const CalendarScreen: React.FC = () => {
                     <View style={styles.dotsRow}>
                       {dayLogs.length > 0 ? (
                         dayLogs.slice(0, 3).map((l, i) => {
-                          const grp = getGroupStyle(getGroupName(l.name));
+                          const grp = getGroupStyle(getGroupName(l.name), Colors);
                           return (
                             <View
                               key={i}
@@ -199,7 +315,7 @@ export const CalendarScreen: React.FC = () => {
                               borderColor: isSelected
                                 ? Colors.buttonText
                                 : projected.kind === 'workout'
-                                ? getGroupStyle(getGroupName(projected.routine.name)).color
+                                ? getGroupStyle(getGroupName(projected.routine.name), Colors).color
                                 : Colors.sky,
                             },
                           ]}
@@ -219,7 +335,7 @@ export const CalendarScreen: React.FC = () => {
           selectedProjected?.kind === 'workout' ? (
             (() => {
               const routine = selectedProjected.routine;
-              const grp = getGroupStyle(getGroupName(routine.name));
+              const grp = getGroupStyle(getGroupName(routine.name), Colors);
               const estMins = estimateRoutineMinutes(routine);
               const exList = routine.exercises || [];
               const visibleEx = exList.slice(0, 4);
@@ -229,27 +345,34 @@ export const CalendarScreen: React.FC = () => {
                 <View style={[styles.projectedCard, { backgroundColor: grp.color }]}>
                   <View style={styles.projectedHeaderRow}>
                     <View style={styles.projectedTagPill}>
-                      <Text style={styles.projectedTagText}>
+                      <Text style={[styles.projectedTagText, { color: grp.textColor }]}>
                         SCHEDULED · {formatFriendlyDate(selectedDate).toUpperCase()}
                       </Text>
                     </View>
-                    <Text style={styles.projectedMinsText}>{estMins} mins</Text>
+                    <Text style={[styles.projectedMinsText, { color: grp.textColor }]}>
+                      {estMins} mins
+                    </Text>
                   </View>
-                  <Text style={styles.projectedTitle}>{routine.name}</Text>
+                  <Text style={[styles.projectedTitle, { color: grp.textColor }]}>
+                    {routine.name}
+                  </Text>
                   {visibleEx.length > 0 ? (
                     <View style={styles.projectedExList}>
                       {visibleEx.map((re, idx) => (
                         <View key={re.id || idx} style={styles.projectedExRow}>
-                          <Text style={styles.projectedExName} numberOfLines={1}>
+                          <Text
+                            style={[styles.projectedExName, { color: grp.textColor }]}
+                            numberOfLines={1}
+                          >
                             {idx + 1}. {re.exercise?.name || re.exerciseId}
                           </Text>
-                          <Text style={styles.projectedExMeta}>
+                          <Text style={[styles.projectedExMeta, { color: grp.textColor }]}>
                             {re.targetSets}×{re.targetRepsMin === re.targetRepsMax ? re.targetRepsMin : `${re.targetRepsMin}-${re.targetRepsMax}`}
                           </Text>
                         </View>
                       ))}
                       {remainingEx > 0 ? (
-                        <Text style={styles.projectedMoreText}>
+                        <Text style={[styles.projectedMoreText, { color: grp.textColor }]}>
                           + {remainingEx} more exercise{remainingEx > 1 ? 's' : ''}
                         </Text>
                       ) : null}
@@ -277,7 +400,7 @@ export const CalendarScreen: React.FC = () => {
           )
         ) : (
           selectedLogs.map((log) => {
-            const grp = getGroupStyle(getGroupName(log.name));
+            const grp = getGroupStyle(getGroupName(log.name), Colors);
             return (
               <Card
                 key={log.id}
@@ -324,15 +447,96 @@ export const CalendarScreen: React.FC = () => {
           })
         )}
       </ScrollView>
+
+      <Modal
+        visible={shiftModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShiftModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>SHIFT SCHEDULE</Text>
+              <TouchableOpacity onPress={() => setShiftModalVisible(false)}>
+                <X size={20} color={Colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.shiftModalDesc}>
+              Temporarily slide this week&apos;s upcoming lifts forward or back by 1 day. Shifts
+              absorb into your next rest day so next week stays aligned.
+            </Text>
+
+            <View style={styles.shiftBtnsRow}>
+              <Button
+                title="Pull -1 Day"
+                variant="secondary"
+                size="sm"
+                icon={<ArrowLeft size={13} color={Colors.text} />}
+                onPress={() => handleShiftSchedule('pull')}
+                style={{ flex: 1 }}
+              />
+              <Button
+                title="Push +1 Day"
+                variant="primary"
+                size="sm"
+                icon={<ArrowRight size={13} color={Colors.buttonText} />}
+                onPress={() => handleShiftSchedule('push')}
+                style={{ flex: 1 }}
+              />
+            </View>
+
+            <View style={styles.shiftPreviewBox}>
+              {pushPreview ? (
+                <Text style={styles.shiftPreviewLine}>Push +1: {pushPreview.summary}</Text>
+              ) : null}
+              {pullPreview ? (
+                <Text style={styles.shiftPreviewLine}>Pull -1: {pullPreview.summary}</Text>
+              ) : null}
+            </View>
+
+            {hasActiveOverrides ? (
+              <Button
+                title="Reset to Original Plan"
+                variant="secondary"
+                size="sm"
+                icon={<RotateCcw size={13} color={Colors.primary} />}
+                onPress={handleResetSchedule}
+              />
+            ) : null}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+const createStyles = (Colors: ThemeColors, isLight: boolean) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: Colors.background,
+    },
+    shiftHeaderBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingVertical: 7,
+      paddingHorizontal: 11,
+      borderRadius: 12,
+      backgroundColor: Colors.card,
+      borderWidth: 1,
+      borderColor: Colors.cardBorder,
+    },
+    shiftHeaderBtnActive: {
+      borderColor: Colors.primaryBorder,
+      backgroundColor: Colors.primarySoft,
+    },
+    shiftHeaderText: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: Colors.textSecondary,
+    },
   contentScroll: {
     flex: 1,
   },
@@ -440,7 +644,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   projectedTagPill: {
-    backgroundColor: 'rgba(14, 15, 18, 0.14)',
+    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.18)' : 'rgba(14, 15, 18, 0.14)',
     paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: 10,
@@ -448,20 +652,20 @@ const styles = StyleSheet.create({
   projectedTagText: {
     fontSize: 10,
     fontWeight: '900',
-    color: Colors.buttonText,
+    color: Colors.heroCardText,
   },
   projectedMinsText: {
     fontSize: 12,
     fontWeight: '800',
-    color: Colors.buttonText,
+    color: Colors.heroCardText,
   },
   projectedTitle: {
     fontSize: 20,
     fontWeight: '900',
-    color: Colors.buttonText,
+    color: Colors.heroCardText,
   },
   projectedExList: {
-    backgroundColor: 'rgba(14, 15, 18, 0.12)',
+    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.14)' : 'rgba(14, 15, 18, 0.12)',
     borderRadius: 12,
     padding: 12,
     gap: 5,
@@ -476,17 +680,17 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     fontWeight: '800',
-    color: Colors.buttonText,
+    color: Colors.heroCardText,
   },
   projectedExMeta: {
     fontSize: 12,
     fontWeight: '700',
-    color: 'rgba(14, 15, 18, 0.75)',
+    opacity: 0.78,
   },
   projectedMoreText: {
     fontSize: 12,
     fontWeight: '700',
-    color: 'rgba(14, 15, 18, 0.72)',
+    opacity: 0.74,
     marginTop: 2,
   },
   sectionHeader: {
@@ -554,5 +758,55 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: Colors.textSecondary,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.78)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: Colors.card,
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    gap: 12,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  modalTitle: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: Colors.text,
+  },
+  shiftModalDesc: {
+    fontSize: 12,
+    color: Colors.textSecondary,
+    lineHeight: 18,
+  },
+  shiftBtnsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  shiftPreviewBox: {
+    backgroundColor: Colors.cardElevated,
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    gap: 4,
+  },
+  shiftPreviewLine: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+    lineHeight: 16,
   },
 });

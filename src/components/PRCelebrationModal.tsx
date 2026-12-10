@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
 import { Trophy, Flame, Sparkles, Check } from 'lucide-react-native';
-import { Colors, Shadows } from '../theme/colors';
+import { Shadows, ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 
 interface PRCelebrationModalProps {
   visible: boolean;
@@ -22,6 +23,8 @@ export const PRCelebrationModal: React.FC<PRCelebrationModalProps> = ({
   weight,
   reps,
 }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
@@ -62,7 +65,8 @@ export const PRCelebrationModal: React.FC<PRCelebrationModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.88)',

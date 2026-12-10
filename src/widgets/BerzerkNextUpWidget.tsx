@@ -34,19 +34,37 @@ const BerzerkNextUpWidgetLayout = (
     environment.widgetRenderingMode && environment.widgetRenderingMode !== 'fullColor'
   );
   const isDone = Boolean(props.isCompletedToday);
-  const accent = props.accentHex || (isDone ? '#30D158' : '#D7F36B');
+  const accent = props.accentHex || (isDone ? '#30D158' : '#91A8C0');
   const homeUrl = 'berzerk://home';
   const safeTotal = props.cycleTotal > 0 ? props.cycleTotal : 1;
   const cycleRatio = Math.max(0, Math.min(1, props.cycleCompleted / safeTotal));
   const cycleRatioLabel = `${props.cycleCompleted}/${props.cycleTotal}`;
-  const exercises = props.exercises || [];
   const dots = props.cycleDots || [false, false, false, false, false, false, false];
   const dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  const splitLabels =
+    props.weekSplitLabels && props.weekSplitLabels.length === 7
+      ? props.weekSplitLabels
+      : ['—', '—', '—', '—', '—', '—', '—'];
   const weekTag =
     props.weekLabel && props.weekLabel !== 'BERZERK' ? props.weekLabel : '';
   const tomorrowTag = props.tomorrowLabel || '';
+  const tomorrowShortTag = props.tomorrowShortLabel || tomorrowTag;
   const doneSummary = props.completedSummary || 'Completed today';
   const doneDuration = props.completedDurationLabel || '';
+  const sessionMeta =
+    props.sessionMetaLabel ||
+    (props.exerciseCount > 0
+      ? `${props.exerciseCount} ex · ${props.totalWorkingSets} sets`
+      : 'Open BERZERK');
+  const weeklyVol = props.weeklyVolumeLabel || '0 kg';
+  const weeklyDelta = props.weeklyVolumeDeltaLabel || 'This week';
+  const deltaPos = props.weeklyVolumeDeltaPos !== false;
+  const streakLabel = props.streakLabel || `${cycleRatioLabel} cycle`;
+  const latestPrTitle = props.latestPrTitle || 'Personal Record';
+  const latestPrValue = props.latestPrValue || '—';
+  const fourthLabel = props.fourthTileLabel || 'WEEKLY SETS';
+  const fourthValue = props.fourthTileValue || '0 sets';
+  const fourthSub = props.fourthTileSub || 'This week';
 
   // Adaptive styles so widgets stay crisp in both Full Color and iOS Clear/Tinted glass modes.
   const primaryText = isAccented
@@ -61,18 +79,23 @@ const BerzerkNextUpWidgetLayout = (
   const accentText = isAccented
     ? ({ type: 'hierarchical', style: 'primary' } as const)
     : accent;
+  const positiveText = isAccented
+    ? ({ type: 'hierarchical', style: 'primary' } as const)
+    : deltaPos
+    ? '#5CE0A0'
+    : '#FF9F0A';
   const cardBg = isAccented
     ? ({ type: 'hierarchical', style: 'quinary' } as const)
     : '#23262E';
+  const tileBg = isAccented
+    ? ({ type: 'hierarchical', style: 'quaternary' } as const)
+    : '#1B1E26';
   const pillBg = isAccented
     ? ({ type: 'hierarchical', style: 'tertiary' } as const)
     : accent;
   const pillText = isAccented
     ? ({ type: 'hierarchical', style: 'primary' } as const)
     : '#0E0F12';
-  const subtlePillBg = isAccented
-    ? ({ type: 'hierarchical', style: 'quaternary' } as const)
-    : '#16181F';
 
   if (family === 'accessoryCircular') {
     return (
@@ -104,9 +127,8 @@ const BerzerkNextUpWidgetLayout = (
   }
 
   if (family === 'accessoryRectangular') {
-    const leadExercise = exercises[0];
     const line1Left = isDone
-      ? 'DONE TODAY ✓'
+      ? 'DONE TODAY'
       : props.isDeload
       ? 'DELOAD'
       : props.isRestDay
@@ -117,11 +139,7 @@ const BerzerkNextUpWidgetLayout = (
         ? `${props.title} · ${doneDuration}`
         : props.title
       : `${props.title} · ${props.dayLabel}`;
-    const line3 = isDone
-      ? tomorrowTag || doneSummary
-      : leadExercise
-      ? `${leadExercise.name} · ${leadExercise.restLabel}`
-      : `${props.exerciseCount} ex · ${props.totalWorkingSets} sets`;
+    const line3 = isDone ? tomorrowShortTag || doneSummary : sessionMeta;
 
     return (
       <VStack
@@ -190,7 +208,7 @@ const BerzerkNextUpWidgetLayout = (
         : 'DONE TODAY'
       : props.dayLabel;
     const footerLeft = isDone
-      ? tomorrowTag || `${cycleRatioLabel} cycle`
+      ? tomorrowShortTag || `${cycleRatioLabel} cycle`
       : `${cycleRatioLabel} cycle`;
     const footerRight = isDone ? cycleRatioLabel : 'Open →';
 
@@ -286,25 +304,13 @@ const BerzerkNextUpWidgetLayout = (
   }
 
   if (family === 'systemMedium') {
-    const previewNames = exercises
-      .slice(0, 2)
-      .map((e) => e.name)
-      .join(' · ');
-    const subtitleText = isDone
-      ? tomorrowTag
-        ? `${doneSummary} · ${tomorrowTag}`
-        : doneSummary
-      : previewNames ||
-        (props.isRestDay
-          ? 'Cycle complete · Optional Skip Rest'
-          : 'Open BERZERK to train');
     const rightHeader = weekTag ? `${cycleRatioLabel} · ${weekTag}` : `${cycleRatioLabel} cycle`;
     const cardTopLabel = isDone
       ? doneDuration
         ? `DONE TODAY · ${doneDuration}`
         : 'DONE TODAY'
       : `${props.isRestDay ? 'RECOVERY' : 'NEXT UP'} · ${props.dayLabel}`;
-    const pillLabel = isDone ? 'Done ✓' : props.isRestDay ? 'Rest' : 'Open';
+    const shortDelta = weeklyDelta.replace(' vs last wk', '');
 
     return (
       <VStack
@@ -334,7 +340,7 @@ const BerzerkNextUpWidgetLayout = (
                 background(pillBg, shapes.capsule()),
               ]}
             >
-              DONE ✓
+              DONE
             </Text>
           ) : props.isDeload ? (
             <Text
@@ -407,22 +413,48 @@ const BerzerkNextUpWidgetLayout = (
                 lineLimit(1),
               ]}
             >
-              {subtitleText}
+              {sessionMeta}
             </Text>
           </VStack>
 
           <Spacer />
 
-          <Text
+          <VStack
+            alignment="trailing"
+            spacing={2}
             modifiers={[
-              font({ size: 12, weight: 'bold' }),
-              foregroundStyle(pillText),
-              padding({ horizontal: 12, vertical: 7 }),
-              background(pillBg, shapes.roundedRectangle({ cornerRadius: 10 })),
+              padding({ horizontal: 10, vertical: 6 }),
+              background(tileBg, shapes.roundedRectangle({ cornerRadius: 10 })),
             ]}
           >
-            {pillLabel}
-          </Text>
+            <Text
+              modifiers={[
+                font({ size: 8, weight: 'heavy' }),
+                foregroundStyle(secondaryText),
+                lineLimit(1),
+              ]}
+            >
+              WEEK VOL
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 13, weight: 'heavy', design: 'rounded' }),
+                foregroundStyle(accentText),
+                lineLimit(1),
+              ]}
+            >
+              {weeklyVol}
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 9, weight: 'bold' }),
+                foregroundStyle(positiveText),
+                lineLimit(1),
+              ]}
+            >
+              {shortDelta}
+            </Text>
+          </VStack>
         </HStack>
 
         <HStack alignment="center">
@@ -457,16 +489,9 @@ const BerzerkNextUpWidgetLayout = (
     );
   }
 
-  // systemLarge (4x4) & fallback
-  const visibleExercises = exercises.slice(0, 4);
+  // systemLarge (4x4) — Live Metrics Command Center
   const headerSubtitle = isDone
-    ? [
-        'DONE TODAY ✓',
-        doneDuration,
-        weekTag,
-      ]
-        .filter(Boolean)
-        .join(' · ')
+    ? ['DONE TODAY', doneDuration, weekTag].filter(Boolean).join(' · ')
     : [
         props.isDeload ? 'DELOAD' : props.isRestDay ? 'RECOVERY' : 'NEXT UP',
         props.dayLabel,
@@ -490,6 +515,7 @@ const BerzerkNextUpWidgetLayout = (
         widgetURL(homeUrl),
       ]}
     >
+      {/* Top Accent Banner */}
       <HStack
         alignment="center"
         modifiers={[
@@ -535,58 +561,221 @@ const BerzerkNextUpWidgetLayout = (
         </Text>
       </HStack>
 
+      {/* 2x2 Live Metrics Grid */}
       <VStack
         alignment="leading"
         spacing={8}
-        modifiers={[padding({ horizontal: 14, vertical: 10 })]}
+        modifiers={[padding({ horizontal: 14, vertical: 12 })]}
       >
-        {visibleExercises.map((ex, idx) => (
-          <HStack
-            key={idx}
-            alignment="center"
-            spacing={8}
+        {/* Row 1: Weekly Volume + Cycle & Streak */}
+        <HStack alignment="center" spacing={8}>
+          <VStack
+            alignment="leading"
+            spacing={3}
             modifiers={[
-              padding({ horizontal: 12, vertical: 8 }),
+              frame({ maxWidth: 400, alignment: 'leading' }),
+              padding({ horizontal: 12, vertical: 10 }),
               background(cardBg, shapes.roundedRectangle({ cornerRadius: 12 })),
             ]}
           >
-            <VStack alignment="leading" spacing={2}>
-              <Text
-                modifiers={[
-                  font({ size: 12, weight: 'bold' }),
-                  foregroundStyle(primaryText),
-                  lineLimit(1),
-                ]}
-              >
-                {isDone ? ex.name : `${idx + 1}. ${ex.name}`}
-              </Text>
-              <Text
-                modifiers={[
-                  font({ size: 11, weight: 'medium' }),
-                  foregroundStyle(secondaryText),
-                  lineLimit(1),
-                ]}
-              >
-                {ex.detail}
-              </Text>
-            </VStack>
-            <Spacer />
             <Text
               modifiers={[
-                font({ size: 11, weight: 'bold' }),
-                foregroundStyle(accentText),
-                padding({ horizontal: 8, vertical: 4 }),
-                background(subtlePillBg, shapes.capsule()),
+                font({ size: 9, weight: 'heavy' }),
+                foregroundStyle(secondaryText),
+                lineLimit(1),
               ]}
             >
-              {ex.restLabel}
+              WEEKLY VOLUME
             </Text>
-          </HStack>
-        ))}
+            <Text
+              modifiers={[
+                font({ size: 18, weight: 'heavy', design: 'rounded' }),
+                foregroundStyle(primaryText),
+                lineLimit(1),
+              ]}
+            >
+              {weeklyVol}
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 10, weight: 'bold' }),
+                foregroundStyle(positiveText),
+                lineLimit(1),
+              ]}
+            >
+              {weeklyDelta}
+            </Text>
+          </VStack>
+
+          <VStack
+            alignment="leading"
+            spacing={3}
+            modifiers={[
+              frame({ maxWidth: 400, alignment: 'leading' }),
+              padding({ horizontal: 12, vertical: 10 }),
+              background(cardBg, shapes.roundedRectangle({ cornerRadius: 12 })),
+            ]}
+          >
+            <Text
+              modifiers={[
+                font({ size: 9, weight: 'heavy' }),
+                foregroundStyle(secondaryText),
+                lineLimit(1),
+              ]}
+            >
+              CYCLE PROGRESS
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 18, weight: 'heavy', design: 'rounded' }),
+                foregroundStyle(accentText),
+                lineLimit(1),
+              ]}
+            >
+              {`${cycleRatioLabel} lifts`}
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 10, weight: 'bold' }),
+                foregroundStyle(subtleText),
+                lineLimit(1),
+              ]}
+            >
+              {streakLabel}
+            </Text>
+          </VStack>
+        </HStack>
+
+        {/* Row 2: Latest PR + Bodyweight / Weekly Sets */}
+        <HStack alignment="center" spacing={8}>
+          <VStack
+            alignment="leading"
+            spacing={3}
+            modifiers={[
+              frame({ maxWidth: 400, alignment: 'leading' }),
+              padding({ horizontal: 12, vertical: 10 }),
+              background(cardBg, shapes.roundedRectangle({ cornerRadius: 12 })),
+            ]}
+          >
+            <Text
+              modifiers={[
+                font({ size: 9, weight: 'heavy' }),
+                foregroundStyle(secondaryText),
+                lineLimit(1),
+              ]}
+            >
+              LATEST PR
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 17, weight: 'heavy', design: 'rounded' }),
+                foregroundStyle(primaryText),
+                lineLimit(1),
+              ]}
+            >
+              {latestPrValue}
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 10, weight: 'semibold' }),
+                foregroundStyle(subtleText),
+                lineLimit(1),
+              ]}
+            >
+              {latestPrTitle}
+            </Text>
+          </VStack>
+
+          <VStack
+            alignment="leading"
+            spacing={3}
+            modifiers={[
+              frame({ maxWidth: 400, alignment: 'leading' }),
+              padding({ horizontal: 12, vertical: 10 }),
+              background(cardBg, shapes.roundedRectangle({ cornerRadius: 12 })),
+            ]}
+          >
+            <Text
+              modifiers={[
+                font({ size: 9, weight: 'heavy' }),
+                foregroundStyle(secondaryText),
+                lineLimit(1),
+              ]}
+            >
+              {fourthLabel}
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 17, weight: 'heavy', design: 'rounded' }),
+                foregroundStyle(primaryText),
+                lineLimit(1),
+              ]}
+            >
+              {fourthValue}
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 10, weight: 'semibold' }),
+                foregroundStyle(subtleText),
+                lineLimit(1),
+              ]}
+            >
+              {fourthSub}
+            </Text>
+          </VStack>
+        </HStack>
+
+        {/* 7-Day Mon-Sun Split Strip */}
+        <HStack
+          alignment="center"
+          modifiers={[
+            padding({ horizontal: 10, vertical: 9 }),
+            background(tileBg, shapes.roundedRectangle({ cornerRadius: 12 })),
+          ]}
+        >
+          {dayLetters.map((lbl, idx) => {
+            const done = Boolean(dots[idx]);
+            const tag = splitLabels[idx] || '—';
+            return (
+              <HStack key={idx} alignment="center">
+                <VStack alignment="center" spacing={3}>
+                  <Text
+                    modifiers={[
+                      font({ size: 9, weight: 'bold' }),
+                      foregroundStyle(done ? primaryText : secondaryText),
+                    ]}
+                  >
+                    {lbl}
+                  </Text>
+                  <Circle
+                    modifiers={[
+                      frame({ width: 7, height: 7 }),
+                      foregroundStyle(
+                        done ? accentText : isAccented ? primaryText : '#343946'
+                      ),
+                      opacity(done ? 1 : isAccented ? 0.28 : 1),
+                    ]}
+                  />
+                  <Text
+                    modifiers={[
+                      font({ size: 8, weight: 'semibold' }),
+                      foregroundStyle(done ? accentText : secondaryText),
+                      lineLimit(1),
+                    ]}
+                  >
+                    {tag}
+                  </Text>
+                </VStack>
+                {idx < 6 ? <Spacer /> : null}
+              </HStack>
+            );
+          })}
+        </HStack>
       </VStack>
 
       <Spacer />
 
+      {/* Footer */}
       <HStack
         alignment="center"
         modifiers={[
@@ -603,7 +792,7 @@ const BerzerkNextUpWidgetLayout = (
             lineLimit(1),
           ]}
         >
-          {isDone && tomorrowTag ? `${tomorrowTag} · ${cycleRatioLabel}` : `Cycle ${cycleRatioLabel}`}
+          {isDone && tomorrowTag ? tomorrowTag : sessionMeta}
         </Text>
         <Spacer />
         <Text
@@ -614,7 +803,7 @@ const BerzerkNextUpWidgetLayout = (
             background(pillBg, shapes.capsule()),
           ]}
         >
-          Open BERZERK →
+          Open →
         </Text>
       </HStack>
     </VStack>

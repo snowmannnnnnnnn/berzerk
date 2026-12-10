@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, TextInput, FlatList } from 'react-native';
 import { RefreshCw, Search, X, Check, Dumbbell } from 'lucide-react-native';
-import { Colors } from '../theme/colors';
+import { ThemeColors } from '../theme/colors';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { GlassSurface } from './GlassSurface';
 import { OnlineSearchFooter } from './OnlineSearchFooter';
 import { Exercise, MuscleGroup } from '../types';
@@ -24,6 +25,8 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   currentExercise,
   onSelectSwap,
 }) => {
+  const { colors: Colors } = useTheme();
+  const styles = useThemedStyles(createStyles);
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [frequentIds, setFrequentIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
@@ -228,7 +231,8 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (Colors: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.85)',
