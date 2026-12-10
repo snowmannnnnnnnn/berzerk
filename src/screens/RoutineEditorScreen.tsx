@@ -13,6 +13,7 @@ import {
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Save, Plus, Trash2, ArrowLeft, Check, Search, X } from 'lucide-react-native';
+import { getContrastTextColor } from '../theme/palettes';
 import { ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Card } from '../components/Card';
@@ -206,7 +207,7 @@ export const RoutineEditorScreen: React.FC = () => {
     navigation.goBack();
   };
 
-  const colorOptions = [Colors.primary, Colors.accent, Colors.peach, Colors.sky, Colors.success, Colors.warning];
+  const colorOptions = Array.from(new Set(Colors.splitColors));
   const groupPreview = name.trim() ? getGroupName(name) : 'Workout';
 
   const allFilteredPicker = useMemo(() => {
@@ -286,7 +287,7 @@ export const RoutineEditorScreen: React.FC = () => {
                 style={[styles.colorCircle, { backgroundColor: c }, colorHex === c && styles.colorCircleSelected]}
                 onPress={() => setColorHex(c)}
               >
-                {colorHex === c ? <Check size={14} color={Colors.buttonText} /> : null}
+                {colorHex === c ? <Check size={14} color={getContrastTextColor(c)} /> : null}
               </TouchableOpacity>
             ))}
           </View>
