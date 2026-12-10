@@ -1,6 +1,6 @@
 import React from 'react';
 import { TouchableOpacity, Text, ViewStyle, TextStyle, ActivityIndicator } from 'react-native';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 
 interface ButtonProps {
@@ -40,7 +40,7 @@ export const Button: React.FC<ButtonProps> = ({
       ]}
       onPress={onPress}
       disabled={disabled || loading}
-      activeOpacity={0.8}
+      activeOpacity={0.82}
     >
       {loading ? (
         <ActivityIndicator color={variant === 'secondary' ? Colors.text : Colors.buttonText} />
@@ -72,10 +72,10 @@ const createStyles = (Colors: ThemeColors) => ({
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
-    borderRadius: 12,
+    borderRadius: 4,
   },
   primary: {
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.buttonBg,
   },
   secondary: {
     backgroundColor: Colors.cardElevated,
@@ -92,26 +92,27 @@ const createStyles = (Colors: ThemeColors) => ({
     backgroundColor: Colors.gold,
   },
   disabled: {
-    opacity: 0.5,
+    opacity: 0.45,
   },
   size_sm: {
-    minHeight: 38,
-    paddingVertical: 8,
+    minHeight: 36,
+    paddingVertical: 7,
     paddingHorizontal: 12,
   },
   size_md: {
     minHeight: 44,
-    paddingVertical: 11,
+    paddingVertical: 10,
     paddingHorizontal: 16,
   },
   size_lg: {
-    minHeight: 52,
-    paddingVertical: 15,
+    minHeight: 50,
+    paddingVertical: 14,
     paddingHorizontal: 22,
   },
   text: {
-    fontWeight: '700' as const,
-    letterSpacing: 0.25,
+    fontFamily: FontFamily.displayBold,
+    letterSpacing: 0.9,
+    textTransform: 'uppercase' as const,
     flexShrink: 1,
   },
   text_primary: {
@@ -127,15 +128,15 @@ const createStyles = (Colors: ThemeColors) => ({
     color: Colors.textSecondary,
   },
   text_gold: {
-    color: '#000000',
+    color: '#0A0D13',
   },
   textSize_sm: {
-    fontSize: 13,
+    fontSize: 12,
   },
   textSize_md: {
-    fontSize: 15,
+    fontSize: 14,
   },
   textSize_lg: {
-    fontSize: 17,
+    fontSize: 15,
   },
 });

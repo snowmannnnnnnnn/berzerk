@@ -30,7 +30,7 @@ import {
   Upload,
   X,
 } from 'lucide-react-native';
-import { AppearanceMode, PaletteId, THEME_PALETTES, ThemeColors } from '../theme/colors';
+import { AppearanceMode, FontFamily, PaletteId, THEME_PALETTES, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import {
   DEFAULT_LIVE_ACTIVITY_MODE,
@@ -41,6 +41,7 @@ import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { GlassSurface } from '../components/GlassSurface';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
+import { BerzerkMark } from '../components/BerzerkMark';
 import { PlanRepository } from '../database/repositories/planRepository';
 import { CycleRepository } from '../database/repositories/cycleRepository';
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
@@ -388,22 +389,16 @@ export const SettingsScreen: React.FC = () => {
       <AmbientBackdrop />
 
       {/* Header */}
-      <GlassSurface
-        borderRadius={0}
-        blurIntensity={60}
-        style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}
-      >
-        <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.8}>
-          <GlassSurface interactive borderRadius={12} style={styles.backBtn}>
-            <ChevronLeft size={20} color={Colors.text} />
-          </GlassSurface>
+      <View style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}>
+        <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.8} style={styles.backBtn}>
+          <ChevronLeft size={20} color={Colors.text} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.screenTitle}>SETTINGS &amp; DATA</Text>
-          <Text style={styles.screenSub}>Training plan, past history &amp; backups</Text>
+          <Text style={styles.screenSub}>TEAM LIVERY, PLANS &amp; BACKUPS</Text>
         </View>
         {busy ? <ActivityIndicator size="small" color={Colors.primary} /> : null}
-      </GlassSurface>
+      </View>
 
       <ScrollView
         style={styles.scroll}
@@ -440,7 +435,7 @@ export const SettingsScreen: React.FC = () => {
         </View>
         <Card style={styles.card}>
           <Text style={styles.subLabel}>MODE</Text>
-          <View style={styles.segmentRow}>
+          <View style={styles.modeTrack}>
             {(
               [
                 { id: 'auto', label: 'Auto' },
@@ -452,11 +447,11 @@ export const SettingsScreen: React.FC = () => {
               return (
                 <TouchableOpacity
                   key={opt.id}
-                  style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                  style={[styles.modeSegmentBtn, active && styles.modeSegmentBtnActive]}
                   onPress={() => setAppearance(opt.id)}
-                  activeOpacity={0.8}
+                  activeOpacity={0.82}
                 >
-                  <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                  <Text style={[styles.modeSegmentText, active && styles.modeSegmentTextActive]}>
                     {opt.label}
                   </Text>
                 </TouchableOpacity>
@@ -464,31 +459,43 @@ export const SettingsScreen: React.FC = () => {
             })}
           </View>
 
-          <Text style={[styles.subLabel, { marginTop: 2 }]}>COLOR PALETTE</Text>
+          <Text style={[styles.subLabel, { marginTop: 4 }]}>TEAM LIVERY</Text>
           <View style={styles.paletteGrid}>
             {THEME_PALETTES.map((p) => {
               const selected = paletteId === p.id;
               return (
                 <TouchableOpacity
                   key={p.id}
-                  style={[styles.paletteCard, selected && styles.paletteCardActive]}
+                  style={[
+                    styles.paletteCard,
+                    selected && styles.paletteCardActive,
+                  ]}
                   onPress={() => setPalette(p.id as PaletteId)}
-                  activeOpacity={0.8}
+                  activeOpacity={0.82}
                 >
-                  <View style={styles.paletteTopRow}>
-                    <View style={styles.swatchRow}>
-                      {p.swatches.slice(0, 4).map((hex, i) => (
-                        <View
-                          key={`${p.id}_${i}`}
-                          style={[styles.swatchDot, { backgroundColor: hex }]}
-                        />
-                      ))}
-                    </View>
-                    {selected ? <Check size={14} color={Colors.primary} strokeWidth={3} /> : null}
+                  <View style={styles.ribbon7}>
+                    {p.swatches.map((hex, i) => (
+                      <View
+                        key={`${p.id}_${i}`}
+                        style={[styles.ribbonStop, { backgroundColor: hex }]}
+                      />
+                    ))}
                   </View>
-                  <Text style={styles.paletteName} numberOfLines={1}>
-                    {p.name}
-                  </Text>
+                  <View style={styles.paletteFooterRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.paletteName} numberOfLines={1}>
+                        {p.name}
+                      </Text>
+                      <Text style={styles.paletteTagline} numberOfLines={1}>
+                        {p.tagline}
+                      </Text>
+                    </View>
+                    {selected ? (
+                      <View style={styles.paletteCheckBadge}>
+                        <Check size={11} color={Colors.buttonText} strokeWidth={3} />
+                      </View>
+                    ) : null}
+                  </View>
                 </TouchableOpacity>
               );
             })}
@@ -719,6 +726,12 @@ export const SettingsScreen: React.FC = () => {
             </View>
           ) : null}
         </Card>
+
+        {/* Subtle Brand Footer Stamp */}
+        <View style={styles.footerStamp}>
+          <BerzerkMark size={18} />
+          <Text style={styles.footerStampText}>BERZERK · V1.0</Text>
+        </View>
       </ScrollView>
 
       {/* Restore Backup Preview Modal */}
@@ -843,33 +856,53 @@ const createStyles = (Colors: ThemeColors) =>
     flex: 1,
     backgroundColor: Colors.background,
   },
+  footerStamp: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingTop: 12,
+    paddingBottom: 6,
+    opacity: 0.72,
+  },
+  footerStampText: {
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
+    letterSpacing: 1.4,
+    color: Colors.textMuted,
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 16,
     paddingBottom: 12,
-    borderWidth: 0,
+    backgroundColor: Colors.backgroundSecondary,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.glassFallbackBorder,
+    borderBottomColor: Colors.cardBorder,
   },
   backBtn: {
     width: 36,
     height: 36,
+    borderRadius: 6,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   screenTitle: {
-    fontSize: 17,
-    fontWeight: '900',
+    fontFamily: FontFamily.displayExtraBold,
+    fontSize: 18,
     color: Colors.text,
-    letterSpacing: 0.6,
+    letterSpacing: 1.0,
   },
   screenSub: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-    marginTop: 1,
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 10,
+    color: Colors.textMuted,
+    letterSpacing: 0.7,
+    marginTop: 2,
   },
   scroll: {
     flex: 1,
@@ -908,20 +941,20 @@ const createStyles = (Colors: ThemeColors) =>
     marginTop: 4,
   },
   sectionHeader: {
+    fontFamily: FontFamily.displayBold,
     fontSize: 12,
-    fontWeight: '800',
     color: Colors.textSecondary,
-    letterSpacing: 0.9,
+    letterSpacing: 1.1,
   },
   card: {
     padding: 16,
     gap: 11,
   },
   subLabel: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 10,
-    fontWeight: '800',
     color: Colors.textMuted,
-    letterSpacing: 0.7,
+    letterSpacing: 0.9,
   },
   segmentRow: {
     flexDirection: 'row',
@@ -931,7 +964,7 @@ const createStyles = (Colors: ThemeColors) =>
     flex: 1,
     paddingVertical: 8,
     paddingHorizontal: 8,
-    borderRadius: 10,
+    borderRadius: 4,
     backgroundColor: Colors.cardElevated,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
@@ -943,52 +976,101 @@ const createStyles = (Colors: ThemeColors) =>
     borderColor: Colors.primary,
   },
   segmentText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
     color: Colors.textSecondary,
   },
   segmentTextActive: {
     color: Colors.primary,
+  },
+  modeTrack: {
+    flexDirection: 'row',
+    padding: 3,
+    borderRadius: 6,
+    backgroundColor: Colors.inputBg,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    gap: 3,
+  },
+  modeSegmentBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeSegmentBtnActive: {
+    backgroundColor: Colors.buttonBg,
+  },
+  modeSegmentText: {
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+  },
+  modeSegmentTextActive: {
+    color: Colors.buttonText,
     fontWeight: '800',
   },
   paletteGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 10,
   },
   paletteCard: {
-    width: '48%',
+    width: '48.2%',
     padding: 10,
-    borderRadius: 12,
-    backgroundColor: Colors.cardElevated,
+    borderRadius: 6,
+    backgroundColor: Colors.inputBg,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    gap: 7,
+    gap: 9,
+  },
+  paletteCardFull: {
+    width: '100%',
   },
   paletteCardActive: {
     borderColor: Colors.primary,
+    borderWidth: 1.5,
     backgroundColor: Colors.primarySoft,
   },
-  paletteTopRow: {
+  ribbon7: {
+    flexDirection: 'row',
+    height: 20,
+    borderRadius: 3,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(128, 128, 128, 0.22)',
+  },
+  ribbonStop: {
+    flex: 1,
+  },
+  paletteFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  swatchRow: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  swatchDot: {
-    width: 14,
-    height: 14,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(128, 128, 128, 0.35)',
+    gap: 6,
   },
   paletteName: {
-    fontSize: 12,
-    fontWeight: '800',
+    fontFamily: FontFamily.displayBold,
+    fontSize: 13,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
     color: Colors.text,
+  },
+  paletteTagline: {
+    fontFamily: FontFamily.bodyMedium,
+    fontSize: 11,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  paletteCheckBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 3,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   laDivider: {
     height: 1,

@@ -5,7 +5,6 @@ import {
   Text,
   Spacer,
   Gauge,
-  Circle,
 } from '@expo/ui/swift-ui';
 import {
   background,
@@ -34,7 +33,12 @@ const BerzerkNextUpWidgetLayout = (
     environment.widgetRenderingMode && environment.widgetRenderingMode !== 'fullColor'
   );
   const isDone = Boolean(props.isCompletedToday);
-  const accent = props.accentHex || (isDone ? '#30D158' : '#91A8C0');
+  const accent = props.accentHex || (isDone ? '#22D97A' : '#FF2E43');
+  const bgHex = props.bgHex || '#0A0D13';
+  const cardHex = props.cardHex || '#121722';
+  const elevHex = props.elevHex || '#1B2333';
+  const btnTextHex = props.buttonTextHex || '#FFFFFF';
+
   const homeUrl = 'berzerk://home';
   const safeTotal = props.cycleTotal > 0 ? props.cycleTotal : 1;
   const cycleRatio = Math.max(0, Math.min(1, props.cycleCompleted / safeTotal));
@@ -46,56 +50,56 @@ const BerzerkNextUpWidgetLayout = (
       ? props.weekSplitLabels
       : ['—', '—', '—', '—', '—', '—', '—'];
   const weekTag =
-    props.weekLabel && props.weekLabel !== 'BERZERK' ? props.weekLabel : '';
-  const tomorrowTag = props.tomorrowLabel || '';
-  const tomorrowShortTag = props.tomorrowShortLabel || tomorrowTag;
-  const doneSummary = props.completedSummary || 'Completed today';
-  const doneDuration = props.completedDurationLabel || '';
-  const sessionMeta =
+    props.weekLabel && props.weekLabel !== 'BERZERK' ? props.weekLabel.toUpperCase() : '';
+  const tomorrowTag = (props.tomorrowLabel || '').toUpperCase();
+  const tomorrowShortTag = (props.tomorrowShortLabel || tomorrowTag).toUpperCase();
+  const doneSummary = (props.completedSummary || 'COMPLETED TODAY').toUpperCase();
+  const doneDuration = (props.completedDurationLabel || '').toUpperCase();
+  const sessionMeta = (
     props.sessionMetaLabel ||
     (props.exerciseCount > 0
-      ? `${props.exerciseCount} ex · ${props.totalWorkingSets} sets`
-      : 'Open BERZERK');
-  const weeklyVol = props.weeklyVolumeLabel || '0 kg';
-  const weeklyDelta = props.weeklyVolumeDeltaLabel || 'This week';
+      ? `${props.exerciseCount} EX · ${props.totalWorkingSets} SETS`
+      : 'OPEN BERZERK')
+  ).toUpperCase();
+  const weeklyVol = (props.weeklyVolumeLabel || '0 KG').toUpperCase();
+  const weeklyDelta = (props.weeklyVolumeDeltaLabel || 'THIS WEEK').toUpperCase();
   const deltaPos = props.weeklyVolumeDeltaPos !== false;
-  const streakLabel = props.streakLabel || `${cycleRatioLabel} cycle`;
-  const latestPrTitle = props.latestPrTitle || 'Personal Record';
-  const latestPrValue = props.latestPrValue || '—';
-  const fourthLabel = props.fourthTileLabel || 'WEEKLY SETS';
-  const fourthValue = props.fourthTileValue || '0 sets';
-  const fourthSub = props.fourthTileSub || 'This week';
+  const streakLabel = (props.streakLabel || `${cycleRatioLabel} CYCLE`).toUpperCase();
+  const latestPrTitle = (props.latestPrTitle || 'PERSONAL RECORD').toUpperCase();
+  const latestPrValue = (props.latestPrValue || '—').toUpperCase();
+  const fourthLabel = (props.fourthTileLabel || 'WEEKLY SETS').toUpperCase();
+  const fourthValue = (props.fourthTileValue || '0 SETS').toUpperCase();
+  const fourthSub = (props.fourthTileSub || 'THIS WEEK').toUpperCase();
 
-  // Adaptive styles so widgets stay crisp in both Full Color and iOS Clear/Tinted glass modes.
   const primaryText = isAccented
     ? ({ type: 'hierarchical', style: 'primary' } as const)
-    : '#FFFFFF';
+    : '#F2F5FA';
   const secondaryText = isAccented
     ? ({ type: 'hierarchical', style: 'secondary' } as const)
-    : '#9CA3AF';
+    : '#7685A3';
   const subtleText = isAccented
     ? ({ type: 'hierarchical', style: 'secondary' } as const)
-    : '#C7CDD6';
+    : '#99A6BF';
   const accentText = isAccented
     ? ({ type: 'hierarchical', style: 'primary' } as const)
     : accent;
   const positiveText = isAccented
     ? ({ type: 'hierarchical', style: 'primary' } as const)
     : deltaPos
-    ? '#5CE0A0'
-    : '#FF9F0A';
+    ? '#22D97A'
+    : '#FF9500';
   const cardBg = isAccented
     ? ({ type: 'hierarchical', style: 'quinary' } as const)
-    : '#23262E';
+    : cardHex;
   const tileBg = isAccented
     ? ({ type: 'hierarchical', style: 'quaternary' } as const)
-    : '#1B1E26';
+    : elevHex;
   const pillBg = isAccented
     ? ({ type: 'hierarchical', style: 'tertiary' } as const)
     : accent;
   const pillText = isAccented
     ? ({ type: 'hierarchical', style: 'primary' } as const)
-    : '#0E0F12';
+    : btnTextHex;
 
   if (family === 'accessoryCircular') {
     return (
@@ -109,7 +113,7 @@ const BerzerkNextUpWidgetLayout = (
           min={0}
           max={1}
           currentValueLabel={
-            <Text modifiers={[font({ size: 12, weight: 'bold', design: 'rounded' })]}>
+            <Text modifiers={[font({ size: 12, weight: 'bold', design: 'monospaced' })]}>
               {cycleRatioLabel}
             </Text>
           }
@@ -118,7 +122,7 @@ const BerzerkNextUpWidgetLayout = (
             tint(accent),
           ]}
         >
-          <Text modifiers={[font({ size: 9, weight: 'semibold' })]}>
+          <Text modifiers={[font({ size: 9, weight: 'bold', design: 'monospaced' })]}>
             {isDone ? 'DONE' : props.badge}
           </Text>
         </Gauge>
@@ -153,7 +157,7 @@ const BerzerkNextUpWidgetLayout = (
         <HStack spacing={4}>
           <Text
             modifiers={[
-              font({ size: 10, weight: 'heavy' }),
+              font({ size: 9, weight: 'heavy', design: 'monospaced' }),
               foregroundStyle(accentText),
             ]}
           >
@@ -163,7 +167,7 @@ const BerzerkNextUpWidgetLayout = (
           {weekTag ? (
             <Text
               modifiers={[
-                font({ size: 10, weight: 'semibold' }),
+                font({ size: 9, weight: 'bold', design: 'monospaced' }),
                 foregroundStyle(secondaryText),
               ]}
             >
@@ -183,7 +187,7 @@ const BerzerkNextUpWidgetLayout = (
 
         <Text
           modifiers={[
-            font({ size: 11, weight: 'medium' }),
+            font({ size: 10, weight: 'semibold', design: 'monospaced' }),
             foregroundStyle(subtleText),
             lineLimit(1),
           ]}
@@ -198,37 +202,37 @@ const BerzerkNextUpWidgetLayout = (
     const metaLine = isDone
       ? doneSummary
       : props.isRestDay
-      ? 'Recovery day'
+      ? 'RECOVERY DAY'
       : props.exerciseCount > 0
-      ? `${props.exerciseCount} ex · ${props.totalWorkingSets} sets`
-      : 'Open BERZERK';
+      ? `${props.exerciseCount} EX · ${props.totalWorkingSets} SETS`
+      : 'OPEN BERZERK';
     const topSubLabel = isDone
       ? doneDuration
-        ? `DONE TODAY · ${doneDuration}`
+        ? `DONE · ${doneDuration}`
         : 'DONE TODAY'
       : props.dayLabel;
     const footerLeft = isDone
-      ? tomorrowShortTag || `${cycleRatioLabel} cycle`
-      : `${cycleRatioLabel} cycle`;
-    const footerRight = isDone ? cycleRatioLabel : 'Open →';
+      ? tomorrowShortTag || `${cycleRatioLabel} CYCLE`
+      : `${cycleRatioLabel} CYCLE`;
+    const footerRight = isDone ? cycleRatioLabel : 'LAUNCH →';
 
     return (
       <VStack
         alignment="leading"
         spacing={6}
         modifiers={[
-          padding({ all: 14 }),
-          containerBackground('#16181F', 'widget'),
+          padding({ all: 13 }),
+          containerBackground(bgHex, 'widget'),
           widgetURL(homeUrl),
         ]}
       >
         <HStack alignment="center">
           <Text
             modifiers={[
-              font({ size: 10, weight: 'heavy' }),
+              font({ size: 9, weight: 'heavy', design: 'monospaced' }),
               foregroundStyle(pillText),
-              padding({ horizontal: 8, vertical: 3 }),
-              background(pillBg, shapes.capsule()),
+              padding({ horizontal: 7, vertical: 3 }),
+              background(pillBg, shapes.roundedRectangle({ cornerRadius: 3 })),
             ]}
           >
             {props.badge}
@@ -237,7 +241,7 @@ const BerzerkNextUpWidgetLayout = (
           {weekTag ? (
             <Text
               modifiers={[
-                font({ size: 11, weight: 'semibold' }),
+                font({ size: 10, weight: 'bold', design: 'monospaced' }),
                 foregroundStyle(secondaryText),
                 lineLimit(1),
               ]}
@@ -249,40 +253,50 @@ const BerzerkNextUpWidgetLayout = (
 
         <Spacer />
 
-        <VStack alignment="leading" spacing={2}>
-          <Text
+        <HStack alignment="center" spacing={8}>
+          <VStack
             modifiers={[
-              font({ size: 10, weight: 'bold' }),
-              foregroundStyle(isDone ? accentText : secondaryText),
-              lineLimit(1),
+              frame({ width: 4, height: 50 }),
+              background(accentText, shapes.roundedRectangle({ cornerRadius: 2 })),
             ]}
           >
-            {topSubLabel}
-          </Text>
-          <Text
-            modifiers={[
-              font({ size: 19, weight: 'heavy' }),
-              foregroundStyle(primaryText),
-              lineLimit(1),
-            ]}
-          >
-            {props.title}
-          </Text>
-          <Text
-            modifiers={[
-              font({ size: 11, weight: 'medium' }),
-              foregroundStyle(subtleText),
-              lineLimit(1),
-            ]}
-          >
-            {metaLine}
-          </Text>
-        </VStack>
+            <Spacer />
+          </VStack>
+          <VStack alignment="leading" spacing={2}>
+            <Text
+              modifiers={[
+                font({ size: 9, weight: 'bold', design: 'monospaced' }),
+                foregroundStyle(isDone ? accentText : secondaryText),
+                lineLimit(1),
+              ]}
+            >
+              {topSubLabel}
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 18, weight: 'heavy' }),
+                foregroundStyle(primaryText),
+                lineLimit(1),
+              ]}
+            >
+              {props.title}
+            </Text>
+            <Text
+              modifiers={[
+                font({ size: 10, weight: 'semibold', design: 'monospaced' }),
+                foregroundStyle(subtleText),
+                lineLimit(1),
+              ]}
+            >
+              {metaLine}
+            </Text>
+          </VStack>
+        </HStack>
 
         <HStack alignment="center" spacing={4}>
           <Text
             modifiers={[
-              font({ size: 10, weight: 'bold' }),
+              font({ size: 9, weight: 'bold', design: 'monospaced' }),
               foregroundStyle(isDone ? secondaryText : accentText),
               lineLimit(1),
             ]}
@@ -292,7 +306,7 @@ const BerzerkNextUpWidgetLayout = (
           <Spacer />
           <Text
             modifiers={[
-              font({ size: 10, weight: 'semibold' }),
+              font({ size: 9, weight: 'bold', design: 'monospaced' }),
               foregroundStyle(isDone ? accentText : primaryText),
             ]}
           >
@@ -304,28 +318,47 @@ const BerzerkNextUpWidgetLayout = (
   }
 
   if (family === 'systemMedium') {
-    const rightHeader = weekTag ? `${cycleRatioLabel} · ${weekTag}` : `${cycleRatioLabel} cycle`;
+    const rightHeader = weekTag ? `${cycleRatioLabel} · ${weekTag}` : `${cycleRatioLabel} CYCLE`;
     const cardTopLabel = isDone
       ? doneDuration
         ? `DONE TODAY · ${doneDuration}`
         : 'DONE TODAY'
       : `${props.isRestDay ? 'RECOVERY' : 'NEXT UP'} · ${props.dayLabel}`;
-    const shortDelta = weeklyDelta.replace(' vs last wk', '');
+    const shortDelta = weeklyDelta.replace(' VS LAST WK', '');
 
     return (
       <VStack
         alignment="leading"
-        spacing={10}
+        spacing={9}
         modifiers={[
-          padding({ all: 14 }),
-          containerBackground('#16181F', 'widget'),
+          padding({ all: 13 }),
+          containerBackground(bgHex, 'widget'),
           widgetURL(homeUrl),
         ]}
       >
         <HStack alignment="center" spacing={6}>
+          {/* Subtle micro-emblem: crisp 2-bar BZ slash mark */}
+          <HStack alignment="center" spacing={2}>
+            <VStack
+              modifiers={[
+                frame({ width: 4, height: 10 }),
+                background(primaryText, shapes.roundedRectangle({ cornerRadius: 1 })),
+              ]}
+            >
+              <Spacer />
+            </VStack>
+            <VStack
+              modifiers={[
+                frame({ width: 3, height: 7 }),
+                background(accentText, shapes.roundedRectangle({ cornerRadius: 1 })),
+              ]}
+            >
+              <Spacer />
+            </VStack>
+          </HStack>
           <Text
             modifiers={[
-              font({ size: 11, weight: 'heavy' }),
+              font({ size: 11, weight: 'heavy', design: 'monospaced' }),
               foregroundStyle(primaryText),
             ]}
           >
@@ -334,10 +367,10 @@ const BerzerkNextUpWidgetLayout = (
           {isDone ? (
             <Text
               modifiers={[
-                font({ size: 9, weight: 'heavy' }),
+                font({ size: 8, weight: 'heavy', design: 'monospaced' }),
                 foregroundStyle(pillText),
                 padding({ horizontal: 6, vertical: 2 }),
-                background(pillBg, shapes.capsule()),
+                background(pillBg, shapes.roundedRectangle({ cornerRadius: 3 })),
               ]}
             >
               DONE
@@ -345,12 +378,12 @@ const BerzerkNextUpWidgetLayout = (
           ) : props.isDeload ? (
             <Text
               modifiers={[
-                font({ size: 9, weight: 'heavy' }),
-                foregroundStyle(isAccented ? primaryText : '#0E0F12'),
+                font({ size: 8, weight: 'heavy', design: 'monospaced' }),
+                foregroundStyle(isAccented ? primaryText : '#0A0D13'),
                 padding({ horizontal: 6, vertical: 2 }),
                 background(
-                  isAccented ? ({ type: 'hierarchical', style: 'tertiary' } as const) : '#9ED8F5',
-                  shapes.capsule()
+                  isAccented ? ({ type: 'hierarchical', style: 'tertiary' } as const) : '#FFC400',
+                  shapes.roundedRectangle({ cornerRadius: 3 })
                 ),
               ]}
             >
@@ -360,7 +393,7 @@ const BerzerkNextUpWidgetLayout = (
           <Spacer />
           <Text
             modifiers={[
-              font({ size: 11, weight: 'semibold' }),
+              font({ size: 10, weight: 'bold', design: 'monospaced' }),
               foregroundStyle(secondaryText),
               lineLimit(1),
             ]}
@@ -373,28 +406,29 @@ const BerzerkNextUpWidgetLayout = (
           alignment="center"
           spacing={10}
           modifiers={[
-            padding({ horizontal: 12, vertical: 10 }),
-            background(cardBg, shapes.roundedRectangle({ cornerRadius: 14 })),
+            padding({ horizontal: 10, vertical: 9 }),
+            background(cardBg, shapes.roundedRectangle({ cornerRadius: 6 })),
           ]}
         >
-          <VStack alignment="leading" spacing={3}>
-            <HStack alignment="center" spacing={5}>
-              <Circle
-                modifiers={[
-                  frame({ width: 7, height: 7 }),
-                  foregroundStyle(accentText),
-                ]}
-              />
-              <Text
-                modifiers={[
-                  font({ size: 10, weight: 'bold' }),
-                  foregroundStyle(isDone ? accentText : secondaryText),
-                  lineLimit(1),
-                ]}
-              >
-                {cardTopLabel}
-              </Text>
-            </HStack>
+          <VStack
+            modifiers={[
+              frame({ width: 4, height: 48 }),
+              background(accentText, shapes.roundedRectangle({ cornerRadius: 2 })),
+            ]}
+          >
+            <Spacer />
+          </VStack>
+
+          <VStack alignment="leading" spacing={2}>
+            <Text
+              modifiers={[
+                font({ size: 9, weight: 'bold', design: 'monospaced' }),
+                foregroundStyle(isDone ? accentText : secondaryText),
+                lineLimit(1),
+              ]}
+            >
+              {cardTopLabel}
+            </Text>
 
             <Text
               modifiers={[
@@ -408,7 +442,7 @@ const BerzerkNextUpWidgetLayout = (
 
             <Text
               modifiers={[
-                font({ size: 11, weight: 'medium' }),
+                font({ size: 10, weight: 'semibold', design: 'monospaced' }),
                 foregroundStyle(subtleText),
                 lineLimit(1),
               ]}
@@ -423,13 +457,13 @@ const BerzerkNextUpWidgetLayout = (
             alignment="trailing"
             spacing={2}
             modifiers={[
-              padding({ horizontal: 10, vertical: 6 }),
-              background(tileBg, shapes.roundedRectangle({ cornerRadius: 10 })),
+              padding({ horizontal: 9, vertical: 6 }),
+              background(tileBg, shapes.roundedRectangle({ cornerRadius: 4 })),
             ]}
           >
             <Text
               modifiers={[
-                font({ size: 8, weight: 'heavy' }),
+                font({ size: 8, weight: 'heavy', design: 'monospaced' }),
                 foregroundStyle(secondaryText),
                 lineLimit(1),
               ]}
@@ -438,7 +472,7 @@ const BerzerkNextUpWidgetLayout = (
             </Text>
             <Text
               modifiers={[
-                font({ size: 13, weight: 'heavy', design: 'rounded' }),
+                font({ size: 13, weight: 'heavy', design: 'monospaced' }),
                 foregroundStyle(accentText),
                 lineLimit(1),
               ]}
@@ -447,7 +481,7 @@ const BerzerkNextUpWidgetLayout = (
             </Text>
             <Text
               modifiers={[
-                font({ size: 9, weight: 'bold' }),
+                font({ size: 8, weight: 'bold', design: 'monospaced' }),
                 foregroundStyle(positiveText),
                 lineLimit(1),
               ]}
@@ -462,18 +496,21 @@ const BerzerkNextUpWidgetLayout = (
             const done = Boolean(dots[idx]);
             return (
               <HStack key={idx} alignment="center" spacing={4}>
-                <Circle
+                <VStack
                   modifiers={[
-                    frame({ width: 8, height: 8 }),
-                    foregroundStyle(
-                      done ? accentText : isAccented ? primaryText : '#343946'
+                    frame({ width: 7, height: 7 }),
+                    background(
+                      done ? accentText : isAccented ? primaryText : '#2A354D',
+                      shapes.roundedRectangle({ cornerRadius: 2 })
                     ),
                     opacity(done ? 1 : isAccented ? 0.28 : 1),
                   ]}
-                />
+                >
+                  <Spacer />
+                </VStack>
                 <Text
                   modifiers={[
-                    font({ size: 10, weight: 'semibold' }),
+                    font({ size: 9, weight: 'bold', design: 'monospaced' }),
                     foregroundStyle(done ? primaryText : secondaryText),
                     opacity(done ? 1 : 0.72),
                   ]}
@@ -489,7 +526,7 @@ const BerzerkNextUpWidgetLayout = (
     );
   }
 
-  // systemLarge (4x4) — Live Metrics Command Center
+  // systemLarge (4x4) — Cockpit Command Center
   const headerSubtitle = isDone
     ? ['DONE TODAY', doneDuration, weekTag].filter(Boolean).join(' · ')
     : [
@@ -503,33 +540,41 @@ const BerzerkNextUpWidgetLayout = (
   const headerBadgeText = isDone
     ? doneSummary
     : props.isRestDay
-    ? 'Rest Day'
-    : `${props.exerciseCount} ex · ${props.totalWorkingSets} sets`;
+    ? 'REST DAY'
+    : `${props.exerciseCount} EX · ${props.totalWorkingSets} SETS`;
 
   return (
     <VStack
       alignment="leading"
       spacing={0}
       modifiers={[
-        containerBackground('#16181F', 'widget'),
+        containerBackground(bgHex, 'widget'),
         widgetURL(homeUrl),
       ]}
     >
-      {/* Top Accent Banner */}
+      {/* Top Cockpit Banner (Flat matte with 4px left racing stripe) */}
       <HStack
         alignment="center"
+        spacing={10}
         modifiers={[
-          padding({ horizontal: 16, vertical: 13 }),
-          background(
-            isAccented ? ({ type: 'hierarchical', style: 'quaternary' } as const) : accent
-          ),
+          padding({ horizontal: 14, vertical: 13 }),
+          background(cardBg),
         ]}
       >
+        <VStack
+          modifiers={[
+            frame({ width: 4, height: 40 }),
+            background(accentText, shapes.roundedRectangle({ cornerRadius: 2 })),
+          ]}
+        >
+          <Spacer />
+        </VStack>
+
         <VStack alignment="leading" spacing={2}>
           <Text
             modifiers={[
-              font({ size: 10, weight: 'heavy' }),
-              foregroundStyle(isAccented ? secondaryText : '#0E0F12'),
+              font({ size: 9, weight: 'heavy', design: 'monospaced' }),
+              foregroundStyle(accentText),
               lineLimit(1),
             ]}
           >
@@ -537,8 +582,8 @@ const BerzerkNextUpWidgetLayout = (
           </Text>
           <Text
             modifiers={[
-              font({ size: 22, weight: 'heavy' }),
-              foregroundStyle(isAccented ? primaryText : '#0E0F12'),
+              font({ size: 20, weight: 'heavy' }),
+              foregroundStyle(primaryText),
               lineLimit(1),
             ]}
           >
@@ -548,39 +593,35 @@ const BerzerkNextUpWidgetLayout = (
         <Spacer />
         <Text
           modifiers={[
-            font({ size: 11, weight: 'bold' }),
-            foregroundStyle(primaryText),
-            padding({ horizontal: 10, vertical: 5 }),
-            background(
-              isAccented ? ({ type: 'hierarchical', style: 'tertiary' } as const) : '#0E0F12',
-              shapes.capsule()
-            ),
+            font({ size: 9, weight: 'bold', design: 'monospaced' }),
+            foregroundStyle(pillText),
+            padding({ horizontal: 8, vertical: 5 }),
+            background(pillBg, shapes.roundedRectangle({ cornerRadius: 4 })),
           ]}
         >
           {headerBadgeText}
         </Text>
       </HStack>
 
-      {/* 2x2 Live Metrics Grid */}
+      {/* 2x2 Telemetry Grid */}
       <VStack
         alignment="leading"
         spacing={8}
         modifiers={[padding({ horizontal: 14, vertical: 12 })]}
       >
-        {/* Row 1: Weekly Volume + Cycle & Streak */}
         <HStack alignment="center" spacing={8}>
           <VStack
             alignment="leading"
             spacing={3}
             modifiers={[
               frame({ maxWidth: 400, alignment: 'leading' }),
-              padding({ horizontal: 12, vertical: 10 }),
-              background(cardBg, shapes.roundedRectangle({ cornerRadius: 12 })),
+              padding({ horizontal: 11, vertical: 9 }),
+              background(cardBg, shapes.roundedRectangle({ cornerRadius: 6 })),
             ]}
           >
             <Text
               modifiers={[
-                font({ size: 9, weight: 'heavy' }),
+                font({ size: 8, weight: 'heavy', design: 'monospaced' }),
                 foregroundStyle(secondaryText),
                 lineLimit(1),
               ]}
@@ -589,7 +630,7 @@ const BerzerkNextUpWidgetLayout = (
             </Text>
             <Text
               modifiers={[
-                font({ size: 18, weight: 'heavy', design: 'rounded' }),
+                font({ size: 17, weight: 'heavy', design: 'monospaced' }),
                 foregroundStyle(primaryText),
                 lineLimit(1),
               ]}
@@ -598,7 +639,7 @@ const BerzerkNextUpWidgetLayout = (
             </Text>
             <Text
               modifiers={[
-                font({ size: 10, weight: 'bold' }),
+                font({ size: 9, weight: 'bold', design: 'monospaced' }),
                 foregroundStyle(positiveText),
                 lineLimit(1),
               ]}
@@ -612,13 +653,13 @@ const BerzerkNextUpWidgetLayout = (
             spacing={3}
             modifiers={[
               frame({ maxWidth: 400, alignment: 'leading' }),
-              padding({ horizontal: 12, vertical: 10 }),
-              background(cardBg, shapes.roundedRectangle({ cornerRadius: 12 })),
+              padding({ horizontal: 11, vertical: 9 }),
+              background(cardBg, shapes.roundedRectangle({ cornerRadius: 6 })),
             ]}
           >
             <Text
               modifiers={[
-                font({ size: 9, weight: 'heavy' }),
+                font({ size: 8, weight: 'heavy', design: 'monospaced' }),
                 foregroundStyle(secondaryText),
                 lineLimit(1),
               ]}
@@ -627,16 +668,16 @@ const BerzerkNextUpWidgetLayout = (
             </Text>
             <Text
               modifiers={[
-                font({ size: 18, weight: 'heavy', design: 'rounded' }),
+                font({ size: 17, weight: 'heavy', design: 'monospaced' }),
                 foregroundStyle(accentText),
                 lineLimit(1),
               ]}
             >
-              {`${cycleRatioLabel} lifts`}
+              {`${cycleRatioLabel} LIFTS`}
             </Text>
             <Text
               modifiers={[
-                font({ size: 10, weight: 'bold' }),
+                font({ size: 9, weight: 'bold', design: 'monospaced' }),
                 foregroundStyle(subtleText),
                 lineLimit(1),
               ]}
@@ -646,20 +687,19 @@ const BerzerkNextUpWidgetLayout = (
           </VStack>
         </HStack>
 
-        {/* Row 2: Latest PR + Bodyweight / Weekly Sets */}
         <HStack alignment="center" spacing={8}>
           <VStack
             alignment="leading"
             spacing={3}
             modifiers={[
               frame({ maxWidth: 400, alignment: 'leading' }),
-              padding({ horizontal: 12, vertical: 10 }),
-              background(cardBg, shapes.roundedRectangle({ cornerRadius: 12 })),
+              padding({ horizontal: 11, vertical: 9 }),
+              background(cardBg, shapes.roundedRectangle({ cornerRadius: 6 })),
             ]}
           >
             <Text
               modifiers={[
-                font({ size: 9, weight: 'heavy' }),
+                font({ size: 8, weight: 'heavy', design: 'monospaced' }),
                 foregroundStyle(secondaryText),
                 lineLimit(1),
               ]}
@@ -668,7 +708,7 @@ const BerzerkNextUpWidgetLayout = (
             </Text>
             <Text
               modifiers={[
-                font({ size: 17, weight: 'heavy', design: 'rounded' }),
+                font({ size: 16, weight: 'heavy', design: 'monospaced' }),
                 foregroundStyle(primaryText),
                 lineLimit(1),
               ]}
@@ -677,7 +717,7 @@ const BerzerkNextUpWidgetLayout = (
             </Text>
             <Text
               modifiers={[
-                font({ size: 10, weight: 'semibold' }),
+                font({ size: 9, weight: 'semibold', design: 'monospaced' }),
                 foregroundStyle(subtleText),
                 lineLimit(1),
               ]}
@@ -691,13 +731,13 @@ const BerzerkNextUpWidgetLayout = (
             spacing={3}
             modifiers={[
               frame({ maxWidth: 400, alignment: 'leading' }),
-              padding({ horizontal: 12, vertical: 10 }),
-              background(cardBg, shapes.roundedRectangle({ cornerRadius: 12 })),
+              padding({ horizontal: 11, vertical: 9 }),
+              background(cardBg, shapes.roundedRectangle({ cornerRadius: 6 })),
             ]}
           >
             <Text
               modifiers={[
-                font({ size: 9, weight: 'heavy' }),
+                font({ size: 8, weight: 'heavy', design: 'monospaced' }),
                 foregroundStyle(secondaryText),
                 lineLimit(1),
               ]}
@@ -706,7 +746,7 @@ const BerzerkNextUpWidgetLayout = (
             </Text>
             <Text
               modifiers={[
-                font({ size: 17, weight: 'heavy', design: 'rounded' }),
+                font({ size: 16, weight: 'heavy', design: 'monospaced' }),
                 foregroundStyle(primaryText),
                 lineLimit(1),
               ]}
@@ -715,7 +755,7 @@ const BerzerkNextUpWidgetLayout = (
             </Text>
             <Text
               modifiers={[
-                font({ size: 10, weight: 'semibold' }),
+                font({ size: 9, weight: 'semibold', design: 'monospaced' }),
                 foregroundStyle(subtleText),
                 lineLimit(1),
               ]}
@@ -725,40 +765,43 @@ const BerzerkNextUpWidgetLayout = (
           </VStack>
         </HStack>
 
-        {/* 7-Day Mon-Sun Split Strip */}
+        {/* 7-Day Mon-Sun Split Strip (Square Cockpit Pips) */}
         <HStack
           alignment="center"
           modifiers={[
             padding({ horizontal: 10, vertical: 9 }),
-            background(tileBg, shapes.roundedRectangle({ cornerRadius: 12 })),
+            background(tileBg, shapes.roundedRectangle({ cornerRadius: 6 })),
           ]}
         >
           {dayLetters.map((lbl, idx) => {
             const done = Boolean(dots[idx]);
-            const tag = splitLabels[idx] || '—';
+            const tag = (splitLabels[idx] || '—').toUpperCase();
             return (
               <HStack key={idx} alignment="center">
                 <VStack alignment="center" spacing={3}>
                   <Text
                     modifiers={[
-                      font({ size: 9, weight: 'bold' }),
+                      font({ size: 9, weight: 'bold', design: 'monospaced' }),
                       foregroundStyle(done ? primaryText : secondaryText),
                     ]}
                   >
                     {lbl}
                   </Text>
-                  <Circle
+                  <VStack
                     modifiers={[
                       frame({ width: 7, height: 7 }),
-                      foregroundStyle(
-                        done ? accentText : isAccented ? primaryText : '#343946'
+                      background(
+                        done ? accentText : isAccented ? primaryText : '#2A354D',
+                        shapes.roundedRectangle({ cornerRadius: 2 })
                       ),
                       opacity(done ? 1 : isAccented ? 0.28 : 1),
                     ]}
-                  />
+                  >
+                    <Spacer />
+                  </VStack>
                   <Text
                     modifiers={[
-                      font({ size: 8, weight: 'semibold' }),
+                      font({ size: 8, weight: 'bold', design: 'monospaced' }),
                       foregroundStyle(done ? accentText : secondaryText),
                       lineLimit(1),
                     ]}
@@ -779,15 +822,13 @@ const BerzerkNextUpWidgetLayout = (
       <HStack
         alignment="center"
         modifiers={[
-          padding({ horizontal: 16, vertical: 10 }),
-          background(
-            isAccented ? ({ type: 'hierarchical', style: 'quinary' } as const) : '#12141A'
-          ),
+          padding({ horizontal: 14, vertical: 10 }),
+          background(cardBg),
         ]}
       >
         <Text
           modifiers={[
-            font({ size: 11, weight: 'medium' }),
+            font({ size: 10, weight: 'bold', design: 'monospaced' }),
             foregroundStyle(secondaryText),
             lineLimit(1),
           ]}
@@ -795,16 +836,34 @@ const BerzerkNextUpWidgetLayout = (
           {isDone && tomorrowTag ? tomorrowTag : sessionMeta}
         </Text>
         <Spacer />
-        <Text
-          modifiers={[
-            font({ size: 11, weight: 'bold' }),
-            foregroundStyle(pillText),
-            padding({ horizontal: 10, vertical: 5 }),
-            background(pillBg, shapes.capsule()),
-          ]}
-        >
-          Open →
-        </Text>
+        <HStack alignment="center" spacing={5}>
+          <HStack alignment="center" spacing={1.5}>
+            <VStack
+              modifiers={[
+                frame({ width: 3, height: 8 }),
+                background(primaryText, shapes.roundedRectangle({ cornerRadius: 1 })),
+              ]}
+            >
+              <Spacer />
+            </VStack>
+            <VStack
+              modifiers={[
+                frame({ width: 2.5, height: 6 }),
+                background(accentText, shapes.roundedRectangle({ cornerRadius: 1 })),
+              ]}
+            >
+              <Spacer />
+            </VStack>
+          </HStack>
+          <Text
+            modifiers={[
+              font({ size: 10, weight: 'heavy', design: 'monospaced' }),
+              foregroundStyle(accentText),
+            ]}
+          >
+            BERZERK →
+          </Text>
+        </HStack>
       </HStack>
     </VStack>
   );
@@ -812,6 +871,5 @@ const BerzerkNextUpWidgetLayout = (
 
 export const BerzerkNextUpWidget = createWidget<BerzerkWidgetSnapshot>(
   'BerzerkNextUpWidget',
-  BerzerkNextUpWidgetLayout,
-  FALLBACK_WIDGET_SNAPSHOT
+  BerzerkNextUpWidgetLayout
 );

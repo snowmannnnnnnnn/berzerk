@@ -1,9 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useThemedStyles } from '../theme/ThemeContext';
-import { GlassSurface } from './GlassSurface';
 
 interface HeaderProps {
   title: string;
@@ -23,14 +22,16 @@ export const Header: React.FC<HeaderProps> = ({ title, subtitle, safeTop = true,
   return (
     <View style={[styles.container, { paddingTop: topPad }]}>
       <View style={styles.titleContainer}>
-        <Text style={styles.title}>{title}</Text>
-        {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        <Text style={styles.title} numberOfLines={1}>{title}</Text>
+        {subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text> : null}
       </View>
       {rightAction ? (
-        <TouchableOpacity onPress={rightAction.onPress} activeOpacity={0.8}>
-          <GlassSurface interactive borderRadius={13} blurIntensity={50} style={styles.rightGlass}>
-            {rightAction.icon}
-          </GlassSurface>
+        <TouchableOpacity
+          onPress={rightAction.onPress}
+          activeOpacity={0.8}
+          style={styles.rightBtn}
+        >
+          {rightAction.icon}
         </TouchableOpacity>
       ) : null}
     </View>
@@ -42,29 +43,38 @@ const createStyles = (Colors: ThemeColors) => ({
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     justifyContent: 'space-between' as const,
-    paddingHorizontal: 20,
-    paddingBottom: 14,
+    paddingHorizontal: 18,
+    paddingBottom: 12,
     gap: 12,
     backgroundColor: 'transparent',
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.cardBorder,
   },
   titleContainer: {
     flex: 1,
   },
   title: {
-    fontSize: 28,
-    fontWeight: '900' as const,
+    fontFamily: FontFamily.displayExtraBold,
+    fontSize: 22,
     color: Colors.text,
-    letterSpacing: -0.4,
+    letterSpacing: 1.0,
+    textTransform: 'uppercase' as const,
   },
   subtitle: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    marginTop: 3,
-    fontWeight: '500' as const,
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 11,
+    color: Colors.textMuted,
+    marginTop: 2,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase' as const,
   },
-  rightGlass: {
+  rightBtn: {
     width: 38,
     height: 38,
+    borderRadius: 6,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },

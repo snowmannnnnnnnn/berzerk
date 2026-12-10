@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, ViewStyle } from 'react-native';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { SetType } from '../types';
 
@@ -24,16 +24,16 @@ export const SetTypeBadge: React.FC<{ type: SetType; size?: 'sm' | 'md' }> = ({ 
   const { colors: Colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const configMap: Record<SetType, { label: string; color: string; bg: string }> = {
-    W: { label: 'WARMUP', color: Colors.warmupBadge, bg: 'rgba(255, 159, 10, 0.15)' },
-    N: { label: 'NORMAL', color: Colors.normalBadge, bg: 'rgba(10, 132, 255, 0.15)' },
-    D: { label: 'DROP', color: Colors.dropBadge, bg: 'rgba(191, 90, 242, 0.15)' },
-    F: { label: 'FAIL', color: Colors.failureBadge, bg: 'rgba(255, 69, 58, 0.16)' },
+    W: { label: 'WARMUP', color: Colors.warmupBadge, bg: 'rgba(255, 149, 0, 0.16)' },
+    N: { label: 'NORMAL', color: Colors.normalBadge, bg: Colors.primarySoft },
+    D: { label: 'DROP', color: Colors.dropBadge, bg: 'rgba(157, 107, 255, 0.16)' },
+    F: { label: 'FAIL', color: Colors.failureBadge, bg: 'rgba(255, 46, 67, 0.16)' },
   };
 
   const config = configMap[type] || configMap.N;
 
   return (
-    <View style={[styles.setTag, { backgroundColor: config.bg }, styles[`setTagSize_${size}`]]}>
+    <View style={[styles.setTag, { backgroundColor: config.bg, borderColor: config.color }, styles[`setTagSize_${size}`]]}>
       <Text style={[styles.setTagText, { color: config.color }]}>{type}</Text>
     </View>
   );
@@ -41,7 +41,7 @@ export const SetTypeBadge: React.FC<{ type: SetType; size?: 'sm' | 'md' }> = ({ 
 
 const createStyles = (Colors: ThemeColors) => ({
   badge: {
-    borderRadius: 6,
+    borderRadius: 3,
     alignSelf: 'flex-start' as const,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
@@ -57,36 +57,37 @@ const createStyles = (Colors: ThemeColors) => ({
     borderColor: Colors.cardBorder,
   },
   gold: {
-    backgroundColor: 'rgba(255, 214, 10, 0.18)',
+    backgroundColor: Colors.goldGlow,
     borderWidth: 1,
-    borderColor: 'rgba(255, 214, 10, 0.4)',
+    borderColor: Colors.gold,
   },
   success: {
-    backgroundColor: 'rgba(48, 209, 88, 0.18)',
+    backgroundColor: Colors.successGlow,
     borderWidth: 1,
-    borderColor: 'rgba(48, 209, 88, 0.35)',
+    borderColor: Colors.success,
   },
   warning: {
-    backgroundColor: 'rgba(255, 159, 10, 0.18)',
+    backgroundColor: 'rgba(255, 149, 0, 0.16)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 159, 10, 0.35)',
+    borderColor: Colors.warning,
   },
   info: {
-    backgroundColor: 'rgba(10, 132, 255, 0.18)',
+    backgroundColor: Colors.accentSoft,
     borderWidth: 1,
-    borderColor: 'rgba(10, 132, 255, 0.35)',
+    borderColor: Colors.accent,
   },
   size_sm: {
     paddingVertical: 2,
-    paddingHorizontal: 8,
+    paddingHorizontal: 7,
   },
   size_md: {
     paddingVertical: 4,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
   },
   text: {
-    fontWeight: '700' as const,
-    letterSpacing: 0.2,
+    fontFamily: FontFamily.monoBold,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase' as const,
   },
   text_primary: {
     color: Colors.primary,
@@ -107,15 +108,16 @@ const createStyles = (Colors: ThemeColors) => ({
     color: Colors.info,
   },
   textSize_sm: {
-    fontSize: 11,
+    fontSize: 10,
   },
   textSize_md: {
-    fontSize: 13,
+    fontSize: 11,
   },
   setTag: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 3,
+    borderWidth: 1,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },
@@ -124,11 +126,11 @@ const createStyles = (Colors: ThemeColors) => ({
     height: 22,
   },
   setTagSize_md: {
-    width: 28,
-    height: 28,
+    width: 26,
+    height: 26,
   },
   setTagText: {
-    fontSize: 12,
-    fontWeight: '800' as const,
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
   },
 });

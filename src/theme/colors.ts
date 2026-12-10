@@ -11,30 +11,32 @@ export {
   type AppearanceMode,
   type PaletteMeta,
 } from './palettes';
+export { FontFamily, Typography } from './typography';
 
-// Static default colors (Forged Steel Dark) for fallback contexts; components should use useTheme()
+// Static default colors (Auricom GP Dark) for fallback contexts; components should use useTheme()
 export const Colors: ThemeColors = getPaletteById(DEFAULT_PALETTE_ID).dark;
 
+// Crisp architectural shadows (flat matte cockpit — minimal elevation)
 export const Shadows = {
   card: {
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.22,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.14,
+    shadowRadius: 4,
+    elevation: 2,
   },
   glow: {
-    shadowColor: '#91A8C0',
+    shadowColor: '#FF2E43',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.28,
-    shadowRadius: 10,
-    elevation: 8,
+    shadowOpacity: 0.22,
+    shadowRadius: 6,
+    elevation: 4,
   },
   goldGlow: {
-    shadowColor: '#FFD60A',
+    shadowColor: '#FFC400',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.40,
-    shadowRadius: 12,
-    elevation: 10,
+    shadowOpacity: 0.26,
+    shadowRadius: 8,
+    elevation: 5,
   },
 };

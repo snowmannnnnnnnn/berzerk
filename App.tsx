@@ -19,13 +19,34 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Flame } from 'lucide-react-native';
+import { useFonts } from 'expo-font';
+import { Unbounded_900Black } from '@expo-google-fonts/unbounded';
+import {
+  Oxanium_500Medium,
+  Oxanium_600SemiBold,
+  Oxanium_700Bold,
+  Oxanium_800ExtraBold,
+} from '@expo-google-fonts/oxanium';
+import {
+  Barlow_400Regular,
+  Barlow_500Medium,
+  Barlow_600SemiBold,
+  Barlow_700Bold,
+} from '@expo-google-fonts/barlow';
+import {
+  JetBrainsMono_400Regular,
+  JetBrainsMono_500Medium,
+  JetBrainsMono_700Bold,
+} from '@expo-google-fonts/jetbrains-mono';
 
 import { Colors, ThemeColors } from './src/theme/colors';
+import { FontFamily } from './src/theme/typography';
 import { ThemeProvider, useTheme, useThemedStyles } from './src/theme/ThemeContext';
 import { initializeDatabase } from './src/database/db';
 import { syncDailyWorkoutNotification } from './src/utils/notifications';
 import { syncBerzerkWidgets } from './src/widgets/syncWidgets';
 import { PillTabBar } from './src/components/PillTabBar';
+import { BerzerkMark } from './src/components/BerzerkMark';
 
 // Screens
 import { HomeScreen } from './src/screens/HomeScreen';
@@ -91,6 +112,20 @@ function AppRoot() {
   const styles = useThemedStyles(createStyles);
   const [isReady, setIsReady] = useState(false);
   const [fatalJsError, setFatalJsError] = useState<string | null>(null);
+  const [fontsLoaded, fontError] = useFonts({
+    Unbounded_900Black,
+    Oxanium_500Medium,
+    Oxanium_600SemiBold,
+    Oxanium_700Bold,
+    Oxanium_800ExtraBold,
+    Barlow_400Regular,
+    Barlow_500Medium,
+    Barlow_600SemiBold,
+    Barlow_700Bold,
+    JetBrainsMono_400Regular,
+    JetBrainsMono_500Medium,
+    JetBrainsMono_700Bold,
+  });
 
   const navTheme = React.useMemo(() => {
     const base = isLight ? DefaultTheme : DarkTheme;
@@ -198,14 +233,18 @@ function AppRoot() {
     );
   }
 
-  if (!isReady) {
+  if (!isReady || (!fontsLoaded && !fontError)) {
     return (
       <SafeAreaProvider>
         <View style={styles.splashContainer}>
           <StatusBar barStyle={isLight ? 'dark-content' : 'light-content'} />
-          <Flame size={48} color={Colors.primary} />
-          <Text style={styles.splashTitle}>BERZERK</Text>
-          <Text style={styles.splashSubtitle}>FORGING STRENGTH</Text>
+          <BerzerkMark size={68} />
+          <Text style={[styles.splashTitle, fontsLoaded && { fontFamily: FontFamily.wordmark }]}>
+            BERZERK
+          </Text>
+          <Text style={[styles.splashSubtitle, fontsLoaded && { fontFamily: FontFamily.monoMedium }]}>
+            TELEMETRY INITIALIZING
+          </Text>
           <ActivityIndicator size="small" color={Colors.primary} style={{ marginTop: 20 }} />
         </View>
       </SafeAreaProvider>

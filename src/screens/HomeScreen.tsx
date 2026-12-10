@@ -8,7 +8,9 @@ import {
   Modal,
   RefreshControl,
   AppState,
+  Animated,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -32,13 +34,14 @@ import {
   ArrowLeft,
   ArrowRight,
 } from 'lucide-react-native';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getNestedRadius } from '../theme/radius';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
 import { GlassSurface, GlassGroup } from '../components/GlassSurface';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
+import { BerzerkMark } from '../components/BerzerkMark';
 import { DailyReminderModal } from '../components/DailyReminderModal';
 import { CycleRepository, NextUpResult } from '../database/repositories/cycleRepository';
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
@@ -115,8 +118,31 @@ export const HomeScreen: React.FC = () => {
   const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraft | null>(null);
   const [discardDraftVisible, setDiscardDraftVisible] = useState(false);
   const [draftNowMs, setDraftNowMs] = useState(Date.now());
+  const [weekTrackWidth, setWeekTrackWidth] = useState(0);
+  const weekSliderX = useRef(new Animated.Value(0)).current;
+  const hasInitializedSlider = useRef(false);
 
   const weekDays = getWeekDates(addDays(todayStr, weekOffset * 7));
+  const selectedDayIdx = weekDays.findIndex((d) => d.dateString === selectedDate);
+  const weekSlotWidth = weekTrackWidth > 0 ? weekTrackWidth / 7 : 0;
+
+  useEffect(() => {
+    if (weekSlotWidth <= 0 || selectedDayIdx < 0) return;
+    const targetX = selectedDayIdx * weekSlotWidth;
+    if (!hasInitializedSlider.current) {
+      weekSliderX.setValue(targetX);
+      hasInitializedSlider.current = true;
+      return;
+    }
+    Animated.spring(weekSliderX, {
+      toValue: targetX,
+      useNativeDriver: true,
+      damping: 26,
+      stiffness: 300,
+      mass: 0.75,
+      overshootClamping: true,
+    }).start();
+  }, [selectedDayIdx, weekSlotWidth, weekSliderX]);
 
   useEffect(() => {
     if (!activeDraft) return;
@@ -230,10 +256,37 @@ export const HomeScreen: React.FC = () => {
     return () => sub.remove();
   }, [syncDateAndReload]);
 
+  // Live midnight rollover timer so leaving BERZERK open past 12:00 AM slides to the new day automatically
+  useEffect(() => {
+    const now = new Date();
+    const nextMidnight = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+      0,
+      0,
+      0,
+      200
+    );
+    const msUntilMidnight = Math.max(1000, nextMidnight.getTime() - now.getTime());
+    const timer = setTimeout(() => {
+      syncDateAndReload(true).catch(() => {});
+    }, msUntilMidnight);
+    return () => clearTimeout(timer);
+  }, [todayStr, syncDateAndReload]);
+
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await syncDateAndReload(true);
+      const freshToday = getTodayDateString();
+      todayRef.current = freshToday;
+      setTodayStr(freshToday);
+      selectedDateRef.current = freshToday;
+      setSelectedDate(freshToday);
+      weekOffsetRef.current = 0;
+      setWeekOffset(0);
+      await loadData(0, freshToday);
+      syncBerzerkWidgets().catch(() => {});
     } finally {
       setRefreshing(false);
     }
@@ -394,7 +447,12 @@ export const HomeScreen: React.FC = () => {
           item.isToday && !isSelected && styles.weekCellToday,
           isSelected && styles.weekCellSelected,
         ]}
-        onPress={() => setSelectedDate(item.dateString)}
+        onPress={() => {
+          if (item.dateString !== selectedDate) {
+            Haptics.selectionAsync().catch(() => {});
+          }
+          setSelectedDate(item.dateString);
+        }}
         activeOpacity={0.75}
       >
         <Text
@@ -474,47 +532,36 @@ export const HomeScreen: React.FC = () => {
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>
             <View style={styles.dateTitleRow}>
-              <Text style={styles.dateTitle}>{formatFriendlyDate(selectedDate)}</Text>
+              <BerzerkMark size={22} />
+              <Text style={styles.wordmarkTitle}>BERZERK</Text>
               {activeDeload && isViewingToday ? (
                 <Badge label="DELOAD" variant="warning" size="sm" />
               ) : null}
             </View>
-            <Text style={styles.planSubtitle}>
-              {activePlan ? activePlan.name : 'No active plan'}
+            <Text style={styles.planSubtitle} numberOfLines={1}>
+              {formatFriendlyDate(selectedDate).toUpperCase()} · {activePlan ? activePlan.name.toUpperCase() : 'NO ACTIVE PLAN'}
             </Text>
           </View>
 
-          <GlassSurface
-            borderRadius={16}
-            blurIntensity={50}
-            style={styles.headerIconsCluster}
-          >
-            <GlassGroup spacing={4} style={styles.headerIcons}>
-              <TouchableOpacity
-                style={[
-                  styles.iconBtn,
-                  { borderRadius: getNestedRadius(16, 1, 4, 11) },
-                ]}
-                onPress={() => setReminderVisible(true)}
-                activeOpacity={0.75}
-              >
-                <Bell size={18} color={reminderEnabled ? Colors.primary : Colors.textSecondary} />
-                {reminderEnabled ? <View style={styles.bellActiveDot} /> : null}
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.iconBtn,
-                  { borderRadius: getNestedRadius(16, 1, 4, 11) },
-                ]}
-                onPress={() => navigation.navigate('Settings')}
-                activeOpacity={0.75}
-                accessibilityRole="button"
-                accessibilityLabel="Settings"
-              >
-                <Settings size={18} color={Colors.textSecondary} />
-              </TouchableOpacity>
-            </GlassGroup>
-          </GlassSurface>
+          <View style={styles.headerIcons}>
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={() => setReminderVisible(true)}
+              activeOpacity={0.78}
+            >
+              <Bell size={18} color={reminderEnabled ? Colors.primary : Colors.textSecondary} />
+              {reminderEnabled ? <View style={styles.bellActiveDot} /> : null}
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.iconBtn}
+              onPress={() => navigation.navigate('Settings')}
+              activeOpacity={0.78}
+              accessibilityRole="button"
+              accessibilityLabel="Settings"
+            >
+              <Settings size={18} color={Colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Active In-Progress Workout Draft Banner */}
@@ -529,7 +576,7 @@ export const HomeScreen: React.FC = () => {
                 {activeDraft.workoutName}
               </Text>
               <Text style={styles.resumeElapsed}>
-                ⏱ {formatElapsedTime(Math.max(0, Math.floor((draftNowMs - activeDraft.startedAtMs) / 1000)))}
+                {formatElapsedTime(Math.max(0, Math.floor((draftNowMs - activeDraft.startedAtMs) / 1000)))}
               </Text>
             </View>
             <View style={styles.resumeActions}>
@@ -576,16 +623,33 @@ export const HomeScreen: React.FC = () => {
           </TouchableOpacity>
         </View>
 
-        <GlassSurface borderRadius={18} blurIntensity={45} style={styles.weekStrip}>
-          {weekDays.map(renderWeekDay)}
-        </GlassSurface>
+        <View style={styles.weekStrip}>
+          <View
+            style={styles.weekTrack}
+            onLayout={(e) => setWeekTrackWidth(e.nativeEvent.layout.width)}
+          >
+            {weekSlotWidth > 0 && selectedDayIdx >= 0 ? (
+              <Animated.View
+                pointerEvents="none"
+                style={[
+                  styles.weekSlider,
+                  {
+                    width: Math.max(0, weekSlotWidth - 4),
+                    transform: [{ translateX: Animated.add(weekSliderX, 2) }],
+                  },
+                ]}
+              />
+            ) : null}
+            {weekDays.map(renderWeekDay)}
+          </View>
+        </View>
 
-        <GlassSurface borderRadius={14} blurIntensity={45} style={styles.weekVolumeBar}>
+        <View style={styles.weekVolumeBar}>
           <Text style={styles.weekVolumeLabel}>
-            {weekOffset === 0 ? 'This week total volume' : 'Selected week total volume'}
+            {weekOffset === 0 ? 'THIS WEEK VOLUME' : 'SELECTED WEEK VOLUME'}
           </Text>
           <Text style={styles.weekVolumeValue}>{formatVolume(selectedWeekVolume)}</Text>
-        </GlassSurface>
+        </View>
 
         {/* Selected Day Section */}
         <View style={styles.sectionHeaderRow}>
@@ -613,7 +677,7 @@ export const HomeScreen: React.FC = () => {
               {todayLogs.map((log) => {
                 const grp = getGroupStyle(getGroupName(log.name), Colors);
                 return (
-                  <View key={log.id} style={styles.completedTodayCard}>
+                  <GlassSurface key={log.id} borderRadius={22} blurIntensity={52} style={styles.completedTodayCard}>
                     <View style={styles.heroTopRow}>
                       <View style={styles.doneTodayPill}>
                         <Check size={12} color={Colors.success} strokeWidth={3} />
@@ -671,12 +735,12 @@ export const HomeScreen: React.FC = () => {
                         <Trash2 size={16} color={Colors.danger} />
                       </TouchableOpacity>
                     </View>
-                  </View>
+                  </GlassSurface>
                 );
               })}
             </View>
           ) : !nextUp ? (
-            <View style={styles.emptyPlanCard}>
+            <GlassSurface borderRadius={22} blurIntensity={52} style={styles.emptyPlanCard}>
               <Text style={styles.emptyPlanTitle}>Nothing scheduled for today</Text>
               <Text style={styles.emptyPlanSub}>
                 No training plan is active yet. Import a `.plan.json` file to load your rotation.
@@ -689,9 +753,9 @@ export const HomeScreen: React.FC = () => {
                 onPress={() => navigation.navigate('PlanImport')}
                 style={{ marginTop: 6 }}
               />
-            </View>
+            </GlassSurface>
           ) : nextUp.kind === 'rest' ? (
-            <View style={styles.restHeroCard}>
+            <GlassSurface borderRadius={22} blurIntensity={52} style={styles.restHeroCard}>
               <View style={styles.heroTopRow}>
                 <View style={styles.restBadgePill}>
                   <Moon size={14} color={Colors.accent} />
@@ -719,7 +783,7 @@ export const HomeScreen: React.FC = () => {
                   onPress={handleSkipRest}
                 />
               </View>
-            </View>
+            </GlassSurface>
           ) : (
             (() => {
               const routine = nextUp.routine;
@@ -727,44 +791,41 @@ export const HomeScreen: React.FC = () => {
               const GroupIcon = grp.icon;
               const estMins = estimateRoutineMinutes(routine);
               return (
-                <View style={[styles.heroCard, { backgroundColor: grp.color }]}>
+                <View style={[styles.heroCard, { borderLeftColor: grp.color || Colors.primary }]}>
                   <View style={styles.heroTopRow}>
-                    <View style={styles.heroPillDark}>
-                      <Text style={[styles.heroPillDarkText, { color: grp.textColor }]}>
-                        {todayLogs.length > 0 ? 'Done today · Next up' : 'Next up'}
+                    <View style={[styles.heroPillDark, { borderColor: grp.color || Colors.accent }]}>
+                      <Text style={[styles.heroPillDarkText, { color: grp.color || Colors.accent }]}>
+                        {todayLogs.length > 0 ? 'DONE TODAY · NEXT UP' : 'NEXT UP'}
                       </Text>
                     </View>
                     <View style={styles.heroDurationBubble}>
                       <Text style={styles.heroDurationNum}>{estMins}</Text>
-                      <Text style={styles.heroDurationUnit}>mins</Text>
+                      <Text style={styles.heroDurationUnit}>MIN</Text>
                     </View>
                   </View>
 
                   <View style={styles.heroBodyRow}>
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.heroRoutineName, { color: grp.textColor }]}>
+                      <Text style={styles.heroRoutineName}>
                         {routine.name}
                       </Text>
-                      <Text style={[styles.heroMetaText, { color: grp.textColor }]}>
-                        {routine.exercises?.length || 0} exercises
-                        {routine.description ? ` · ${routine.description}` : ''}
+                      <Text style={styles.heroMetaText}>
+                        {routine.exercises?.length || 0} EXERCISES
+                        {routine.description ? ` · ${routine.description.toUpperCase()}` : ''}
                       </Text>
                     </View>
                     <View style={styles.heroIconWrap}>
-                      <GroupIcon size={34} color={grp.textColor} strokeWidth={2.2} />
+                      <GroupIcon size={26} color={grp.color || Colors.primary} strokeWidth={2.0} />
                     </View>
                   </View>
 
                   <TouchableOpacity
-                    style={[
-                      styles.heroStartBtn,
-                      { borderRadius: getNestedRadius(24, 0, 18, 12) },
-                    ]}
+                    style={styles.heroStartBtn}
                     onPress={() => navigation.navigate('ActiveWorkout', { routineId: routine.id })}
                     activeOpacity={0.85}
                   >
-                    <Play size={16} color={Colors.heroCtaText} fill={Colors.heroCtaText} />
-                    <Text style={styles.heroStartText}>Start Workout</Text>
+                    <Play size={14} color={Colors.heroCtaText} fill={Colors.heroCtaText} />
+                    <Text style={styles.heroStartText}>START WORKOUT</Text>
                   </TouchableOpacity>
                 </View>
               );
@@ -986,25 +1047,25 @@ export const HomeScreen: React.FC = () => {
                 return (
                   <TouchableOpacity
                     key={routine.id}
-                    style={[styles.planCard, { backgroundColor: grp.color }]}
+                    style={[styles.planCard, { borderLeftColor: grp.color || Colors.primary }]}
                     onPress={() => setPreviewRoutine(routine)}
-                    activeOpacity={0.85}
+                    activeOpacity={0.82}
                   >
                     <View style={styles.planCardLeftIcon}>
-                      <GroupIcon size={28} color={grp.textColor} strokeWidth={2.2} />
+                      <GroupIcon size={22} color={grp.color || Colors.primary} strokeWidth={2.0} />
                     </View>
 
                     <View style={styles.planCardBody}>
                       <View style={styles.planCardTitleRow}>
                         <Text
-                          style={[styles.planCardName, { color: grp.textColor }]}
+                          style={styles.planCardName}
                           numberOfLines={1}
                         >
                           {routine.name}
                         </Text>
                         {weekdayTags.length > 0 ? (
                           <View style={styles.weekdayTag}>
-                            <Text style={[styles.weekdayTagText, { color: grp.textColor }]}>
+                            <Text style={styles.weekdayTagText}>
                               {weekdayTags.join(' · ')}
                             </Text>
                           </View>
@@ -1016,10 +1077,10 @@ export const HomeScreen: React.FC = () => {
                         ) : null}
                       </View>
                       <Text
-                        style={[styles.planCardMeta, { color: grp.textColor }]}
+                        style={styles.planCardMeta}
                         numberOfLines={1}
                       >
-                        {routine.exercises?.length || 0} exercises · {estMins} mins
+                        {routine.exercises?.length || 0} EXERCISES · {estMins} MIN
                       </Text>
                     </View>
 
@@ -1027,7 +1088,7 @@ export const HomeScreen: React.FC = () => {
                       style={styles.planEditBtn}
                       onPress={() => navigation.navigate('RoutineEditor', { routineId: routine.id })}
                     >
-                      <Edit3 size={15} color={grp.textColor} />
+                      <Edit3 size={14} color={Colors.textSecondary} />
                     </TouchableOpacity>
                   </TouchableOpacity>
                 );
@@ -1277,28 +1338,38 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
       alignItems: 'center',
       gap: 8,
     },
+    wordmarkTitle: {
+      fontFamily: FontFamily.wordmark,
+      fontSize: 22,
+      color: Colors.text,
+      letterSpacing: 1.2,
+    },
     dateTitle: {
-      fontSize: 24,
-      fontWeight: '900',
+      fontFamily: FontFamily.displayExtraBold,
+      fontSize: 22,
       color: Colors.text,
     },
     planSubtitle: {
-      fontSize: 12,
-      fontWeight: '600',
-      color: Colors.textSecondary,
-      marginTop: 2,
+      fontFamily: FontFamily.monoMedium,
+      fontSize: 10,
+      color: Colors.textMuted,
+      letterSpacing: 0.8,
+      marginTop: 3,
     },
     headerIconsCluster: {
       padding: 4,
     },
     headerIcons: {
       flexDirection: 'row',
-      gap: 4,
+      gap: 6,
     },
     iconBtn: {
-      width: 36,
-      height: 36,
-      backgroundColor: isLight ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.06)',
+      width: 38,
+      height: 38,
+      borderRadius: 6,
+      backgroundColor: Colors.card,
+      borderWidth: 1,
+      borderColor: Colors.cardBorder,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -1343,62 +1414,86 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     color: Colors.primary,
   },
   weekStrip: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 4,
-    padding: 6,
+    padding: 5,
     marginBottom: 10,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderRadius: 6,
+    overflow: 'hidden',
+  },
+  weekTrack: {
+    flexDirection: 'row',
+    position: 'relative',
+  },
+  weekSlider: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    borderRadius: 4,
+    backgroundColor: Colors.buttonBg,
   },
   weekVolumeBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    marginBottom: 18,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    marginBottom: 16,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderRadius: 6,
   },
   weekVolumeLabel: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 11,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
     color: Colors.textSecondary,
   },
   weekVolumeValue: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 13,
-    fontWeight: '900',
     color: Colors.primary,
+    fontVariant: ['tabular-nums'],
   },
   weekCell: {
     flex: 1,
     backgroundColor: 'transparent',
-    borderRadius: 12,
+    borderRadius: 4,
     paddingVertical: 7,
+    marginHorizontal: 2,
     alignItems: 'center',
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: 'transparent',
     gap: 3,
+    zIndex: 1,
   },
   weekCellToday: {
     borderColor: Colors.primaryBorder,
     backgroundColor: Colors.primarySoft,
   },
   weekCellSelected: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
-    borderWidth: 1.5,
+    backgroundColor: 'transparent',
+    borderColor: 'transparent',
+    borderWidth: 1,
   },
   weekDayLabel: {
+    fontFamily: FontFamily.monoMedium,
     fontSize: 9.5,
-    fontWeight: '700',
-    letterSpacing: 0.3,
+    letterSpacing: 0.5,
     color: Colors.textMuted,
   },
   weekDayLabelToday: {
     color: Colors.primary,
   },
   weekNumLabel: {
-    fontSize: 14,
-    fontWeight: '800',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 13,
     color: Colors.text,
+    fontVariant: ['tabular-nums'],
   },
   weekNumLabelToday: {
     color: Colors.primary,
@@ -1408,28 +1503,28 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   },
   weekDotRow: {
     flexDirection: 'row',
-    height: 11,
+    height: 10,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
   },
   weekLogDot: {
-    width: 11,
-    height: 11,
-    borderRadius: 6,
+    width: 8,
+    height: 8,
+    borderRadius: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
   weekProjectedRing: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+    width: 6,
+    height: 6,
+    borderRadius: 1,
     backgroundColor: 'transparent',
   },
   weekNextMarker: {
     width: 6,
     height: 6,
-    borderRadius: 3,
+    borderRadius: 1,
     backgroundColor: Colors.primary,
   },
   weekBlankSlot: {
@@ -1443,23 +1538,27 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     marginBottom: 10,
   },
   sectionTitle: {
-    fontSize: 18,
-    fontWeight: '800',
+    fontFamily: FontFamily.displayBold,
+    fontSize: 14,
+    letterSpacing: 1.1,
+    textTransform: 'uppercase',
     color: Colors.text,
   },
   changeLink: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.primary,
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    color: Colors.accent,
   },
   emptyPlanCard: {
-    backgroundColor: Colors.card,
     borderRadius: 22,
     padding: 22,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    borderColor: Colors.glassFallbackBorder,
     alignItems: 'flex-start',
     gap: 8,
+    overflow: 'hidden',
   },
   emptyPlanTitle: {
     fontSize: 18,
@@ -1472,12 +1571,12 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     lineHeight: 19,
   },
   restHeroCard: {
-    backgroundColor: Colors.card,
     borderRadius: 22,
     padding: 20,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    borderColor: Colors.glassFallbackBorder,
     gap: 8,
+    overflow: 'hidden',
   },
   restBadgePill: {
     flexDirection: 'row',
@@ -1567,12 +1666,12 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     gap: 10,
   },
   completedTodayCard: {
-    backgroundColor: Colors.card,
     borderRadius: 22,
     padding: 18,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    borderColor: Colors.glassFallbackBorder,
     gap: 10,
+    overflow: 'hidden',
   },
   completedTodayMeta: {
     fontSize: 12,
@@ -1618,9 +1717,14 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     marginTop: 2,
   },
   heroCard: {
-    borderRadius: 24,
-    padding: 18,
-    gap: 14,
+    backgroundColor: Colors.card,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderLeftWidth: 5,
+    borderLeftColor: Colors.primary,
+    padding: 16,
+    gap: 12,
   },
   heroTopRow: {
     flexDirection: 'row',
@@ -1628,35 +1732,40 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     alignItems: 'center',
   },
   heroPillDark: {
-    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.18)' : 'rgba(14, 15, 18, 0.14)',
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 12,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 3,
   },
   heroPillDarkText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: Colors.heroCardText,
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.9,
+    color: Colors.accent,
   },
   heroDurationBubble: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 3,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
   },
   heroDurationNum: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 13,
-    fontWeight: '900',
-    color: '#141618',
-    lineHeight: 15,
+    color: Colors.text,
+    fontVariant: ['tabular-nums'],
   },
   heroDurationUnit: {
+    fontFamily: FontFamily.monoMedium,
     fontSize: 9,
-    fontWeight: '700',
-    color: '#141618',
-    lineHeight: 10,
+    color: Colors.textMuted,
   },
   heroBodyRow: {
     flexDirection: 'row',
@@ -1664,21 +1773,26 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     gap: 12,
   },
   heroRoutineName: {
-    fontSize: 24,
-    fontWeight: '900',
-    color: Colors.heroCardText,
+    fontFamily: FontFamily.displayExtraBold,
+    fontSize: 22,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    color: Colors.text,
   },
   heroMetaText: {
-    fontSize: 12,
-    fontWeight: '600',
-    opacity: 0.78,
-    marginTop: 3,
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 11,
+    color: Colors.textSecondary,
+    letterSpacing: 0.4,
+    marginTop: 4,
   },
   heroIconWrap: {
-    width: 58,
-    height: 58,
-    borderRadius: 18,
-    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.16)' : 'rgba(14, 15, 18, 0.1)',
+    width: 48,
+    height: 48,
+    borderRadius: 6,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1688,57 +1802,67 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     justifyContent: 'center',
     gap: 8,
     backgroundColor: Colors.heroCtaBg,
-    borderRadius: 14,
+    borderRadius: 4,
     paddingVertical: 13,
   },
   heroStartText: {
-    fontSize: 15,
-    fontWeight: '800',
+    fontFamily: FontFamily.displayBold,
+    fontSize: 14,
+    letterSpacing: 1.1,
     color: Colors.heroCtaText,
   },
   chipsRow: {
-    gap: 8,
-    paddingBottom: 14,
+    gap: 6,
+    paddingBottom: 12,
   },
   filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingVertical: 8,
-    paddingHorizontal: 15,
-    borderRadius: 20,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 4,
     backgroundColor: Colors.card,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: Colors.cardBorder,
   },
   filterChipActive: {
     backgroundColor: Colors.text,
-    borderColor: Colors.primary,
-    borderWidth: 2,
+    borderColor: Colors.text,
+    borderWidth: 1,
   },
   filterChipText: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
     color: Colors.textSecondary,
   },
   filterChipTextActive: {
     color: Colors.background,
   },
   planCardsList: {
-    gap: 12,
+    gap: 10,
   },
   planCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 22,
-    padding: 16,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderLeftWidth: 4,
+    borderLeftColor: Colors.primary,
+    borderRadius: 6,
+    padding: 13,
     gap: 12,
   },
   planCardLeftIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.16)' : 'rgba(14, 15, 18, 0.1)',
+    width: 40,
+    height: 40,
+    borderRadius: 4,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1751,32 +1875,37 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     gap: 8,
   },
   planCardName: {
-    fontSize: 18,
-    fontWeight: '900',
-    color: Colors.heroCardText,
+    fontFamily: FontFamily.displayBold,
+    fontSize: 16,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+    color: Colors.text,
     flexShrink: 1,
   },
   nextUpTag: {
-    backgroundColor: Colors.heroCtaBg,
-    borderRadius: 8,
+    backgroundColor: Colors.gold,
+    borderRadius: 3,
     paddingVertical: 2,
-    paddingHorizontal: 7,
+    paddingHorizontal: 6,
   },
   nextUpTagText: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 9,
-    fontWeight: '900',
-    color: Colors.heroCtaText,
+    letterSpacing: 0.7,
+    color: '#0A0D13',
   },
   weekdayTag: {
-    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.18)' : 'rgba(14, 15, 18, 0.14)',
-    borderRadius: 8,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderRadius: 3,
     paddingVertical: 2,
     paddingHorizontal: 6,
   },
   weekdayTagText: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 9,
-    fontWeight: '800',
-    color: Colors.heroCardText,
+    color: Colors.textSecondary,
   },
   completedTodayActions: {
     flexDirection: 'row',
@@ -1803,16 +1932,19 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     gap: 10,
   },
   planCardMeta: {
-    fontSize: 12,
-    fontWeight: '600',
-    opacity: 0.78,
-    marginTop: 2,
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 10,
+    letterSpacing: 0.5,
+    color: Colors.textSecondary,
+    marginTop: 3,
   },
   planEditBtn: {
     width: 34,
     height: 34,
-    borderRadius: 17,
-    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.55)',
+    borderRadius: 4,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1979,11 +2111,11 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    backgroundColor: Colors.card,
     borderWidth: 1.5,
     borderColor: Colors.primaryBorder,
     borderRadius: 16,
     padding: 14,
+    overflow: 'hidden',
     marginBottom: 14,
   },
   resumeLabelRow: {

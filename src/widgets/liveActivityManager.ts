@@ -31,13 +31,25 @@ export async function getLiveActivityMode(): Promise<LiveActivityMode> {
   return DEFAULT_LIVE_ACTIVITY_MODE;
 }
 
-async function resolveLiveActivityAccent(): Promise<string> {
+async function resolveLiveActivityTheme(): Promise<{
+  accentHex: string;
+  bgHex: string;
+  secondaryHex: string;
+}> {
   try {
     const saved = await SettingsRepository.get('theme.paletteId');
     const palette = getPaletteById((saved as PaletteId) || DEFAULT_PALETTE_ID);
-    return palette.dark.primary;
+    return {
+      accentHex: palette.dark.primary,
+      bgHex: palette.dark.background,
+      secondaryHex: palette.dark.accent,
+    };
   } catch {
-    return '#91A8C0';
+    return {
+      accentHex: '#FF2E43',
+      bgHex: '#0A0D13',
+      secondaryHex: '#3B82FF',
+    };
   }
 }
 
@@ -71,7 +83,8 @@ export async function syncWorkoutLiveActivity(
       return;
     }
 
-    const accentHex = input.accentHex || (await resolveLiveActivityAccent());
+    const theme = await resolveLiveActivityTheme();
+    const accentHex = input.accentHex || theme.accentHex;
     const cleanProps: BerzerkRestActivityProps = {
       workoutName: String(input.workoutName || 'BERZERK'),
       exerciseName: String(input.exerciseName || input.workoutName || 'Workout'),
@@ -83,6 +96,8 @@ export async function syncWorkoutLiveActivity(
         ? input.workoutStartedAtMs
         : Date.now(),
       accentHex,
+      bgHex: input.bgHex || theme.bgHex,
+      secondaryHex: input.secondaryHex || theme.secondaryHex,
     };
 
     const staleDate = cleanProps.isResting && cleanProps.restEndsAtMs > Date.now()

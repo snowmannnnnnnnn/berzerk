@@ -9,6 +9,10 @@ export interface BerzerkWidgetSnapshot {
   title: string;
   badge: string;
   accentHex: string;
+  bgHex?: string;
+  cardHex?: string;
+  elevHex?: string;
+  buttonTextHex?: string;
   weekLabel: string;
   cycleCompleted: number;
   cycleTotal: number;
@@ -42,7 +46,11 @@ export const FALLBACK_WIDGET_SNAPSHOT: BerzerkWidgetSnapshot = {
   dayLabel: 'DAY 1',
   title: 'BERZERK',
   badge: 'LIFT',
-  accentHex: '#91A8C0',
+  accentHex: '#FF2E43',
+  bgHex: '#0A0D13',
+  cardHex: '#121722',
+  elevHex: '#1B2333',
+  buttonTextHex: '#FFFFFF',
   weekLabel: 'Wk 1',
   cycleCompleted: 0,
   cycleTotal: 6,

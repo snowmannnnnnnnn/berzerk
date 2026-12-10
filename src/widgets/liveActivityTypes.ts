@@ -12,4 +12,6 @@ export interface BerzerkRestActivityProps {
   restEndsAtMs: number;
   workoutStartedAtMs: number;
   accentHex: string;
+  bgHex?: string;
+  secondaryHex?: string;
 }

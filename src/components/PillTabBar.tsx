@@ -3,7 +3,6 @@ import {
   View,
   TouchableOpacity,
   Text,
-  StyleSheet,
   Animated,
   useWindowDimensions,
 } from 'react-native';
@@ -12,16 +11,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import * as Haptics from 'expo-haptics';
 import { Home, Calendar, Dumbbell, TrendingUp } from 'lucide-react-native';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
-import { getNestedRadius } from '../theme/radius';
-import { GlassSurface } from './GlassSurface';
 
 const TAB_CONFIG: Record<string, { label: string; Icon: typeof Home }> = {
-  Home: { label: 'Home', Icon: Home },
-  Calendar: { label: 'Calendar', Icon: Calendar },
-  WorkoutsLibrary: { label: 'Workouts', Icon: Dumbbell },
-  Metrics: { label: 'Progress', Icon: TrendingUp },
+  Home: { label: 'HOME', Icon: Home },
+  Calendar: { label: 'CAL', Icon: Calendar },
+  WorkoutsLibrary: { label: 'LOGS', Icon: Dumbbell },
+  Metrics: { label: 'DATA', Icon: TrendingUp },
 };
 
 export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) => {
@@ -31,7 +28,6 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
   const { width: windowWidth } = useWindowDimensions();
   const [trackWidth, setTrackWidth] = useState(0);
   const translateX = useRef(new Animated.Value(0)).current;
-  const sliderScale = useRef(new Animated.Value(1)).current;
   const isScrubbingRef = useRef(false);
   const lastScrubIdxRef = useRef<number | null>(null);
   const pendingTargetRef = useRef<number | null>(null);
@@ -52,9 +48,10 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
     Animated.spring(translateX, {
       toValue: state.index * slotWidth,
       useNativeDriver: true,
-      damping: 20,
-      stiffness: 220,
-      mass: 0.8,
+      damping: 32,
+      stiffness: 380,
+      mass: 0.7,
+      overshootClamping: true,
     }).start();
   }, [state.index, slotWidth, translateX]);
 
@@ -84,12 +81,6 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
           pendingTargetRef.current = null;
           lastScrubIdxRef.current = state.index;
           translateX.stopAnimation();
-          Animated.spring(sliderScale, {
-            toValue: 1.06,
-            useNativeDriver: true,
-            damping: 16,
-            stiffness: 260,
-          }).start();
           updateFromTouchX(e.x, true);
         })
         .onUpdate((e) => {
@@ -126,7 +117,6 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
             pendingTargetRef.current = null;
             setScrubIndex(null);
           } else {
-            // Safety cleanup in case navigation didn't change index
             setTimeout(() => {
               if (pendingTargetRef.current !== null) {
                 pendingTargetRef.current = null;
@@ -136,43 +126,29 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
           }
 
           if (slotWidth > 0) {
-            Animated.parallel([
-              Animated.spring(translateX, {
-                toValue: settleIdx * slotWidth,
-                useNativeDriver: true,
-                damping: 20,
-                stiffness: 240,
-                mass: 0.8,
-              }),
-              Animated.spring(sliderScale, {
-                toValue: 1,
-                useNativeDriver: true,
-                damping: 18,
-                stiffness: 240,
-              }),
-            ]).start();
+            Animated.spring(translateX, {
+              toValue: settleIdx * slotWidth,
+              useNativeDriver: true,
+              damping: 32,
+              stiffness: 380,
+              mass: 0.7,
+              overshootClamping: true,
+            }).start();
           }
         }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [slotWidth, count, state.index, state.routes]
   );
 
-  const pillWidth = Math.min(windowWidth - 32, 356);
-  const sliderRadius = getNestedRadius(32, 1, 6, 25);
+  const railWidth = Math.min(windowWidth - 28, 372);
   const visualIndex = scrubIndex ?? state.index;
 
   return (
     <View
-      style={[styles.wrapper, { bottom: Math.max(14, insets.bottom + 4) }]}
+      style={[styles.wrapper, { bottom: Math.max(12, insets.bottom + 4) }]}
       pointerEvents="box-none"
     >
-      <GlassSurface
-        interactive
-        borderRadius={32}
-        blurIntensity={68}
-        tintColor={Colors.navGlassTint}
-        style={[styles.pill, { width: pillWidth }]}
-      >
+      <View style={[styles.rail, { width: railWidth }]}>
         <GestureDetector gesture={panGesture}>
           <View
             style={styles.track}
@@ -185,8 +161,7 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
                   styles.activeSlider,
                   {
                     width: slotWidth,
-                    borderRadius: sliderRadius,
-                    transform: [{ translateX }, { scale: sliderScale }],
+                    transform: [{ translateX }],
                   },
                 ]}
               />
@@ -194,7 +169,7 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
 
             {state.routes.map((route, index) => {
               const isFocused = visualIndex === index;
-              const cfg = TAB_CONFIG[route.name] || { label: route.name, Icon: Home };
+              const cfg = TAB_CONFIG[route.name] || { label: route.name.toUpperCase(), Icon: Home };
               const IconComp = cfg.Icon;
 
               const onPress = () => {
@@ -220,9 +195,9 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
                   style={styles.tabBtn}
                 >
                   <IconComp
-                    size={19}
+                    size={17}
                     color={isFocused ? Colors.buttonText : Colors.navUnselectedIcon}
-                    strokeWidth={isFocused ? 2.4 : 2.1}
+                    strokeWidth={isFocused ? 2.4 : 2.0}
                   />
                   <Text
                     style={[styles.tabLabel, isFocused && styles.tabLabelActive]}
@@ -235,52 +210,60 @@ export const PillTabBar: React.FC<BottomTabBarProps> = ({ state, navigation }) =
             })}
           </View>
         </GestureDetector>
-      </GlassSurface>
+      </View>
     </View>
   );
 };
 
-const createStyles = (Colors: ThemeColors, isLight: boolean) => ({
+const createStyles = (Colors: ThemeColors) => ({
   wrapper: {
     position: 'absolute' as const,
     left: 0,
     right: 0,
     alignItems: 'center' as const,
   },
-  pill: {
-    padding: 6,
+  rail: {
+    padding: 4,
+    borderRadius: 6,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
+    elevation: 8,
   },
   track: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
     position: 'relative' as const,
+    borderRadius: 4,
+    overflow: 'hidden' as const,
   },
   activeSlider: {
     position: 'absolute' as const,
     left: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: Colors.primary,
+    borderRadius: 4,
+    backgroundColor: Colors.buttonBg,
   },
   tabBtn: {
     flex: 1,
-    height: 48,
+    height: 46,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
-    gap: 2,
+    gap: 3,
     zIndex: 1,
   },
   tabLabel: {
-    fontSize: 10,
-    fontWeight: '700' as const,
+    fontFamily: FontFamily.monoBold,
+    fontSize: 9,
+    letterSpacing: 1.0,
     color: Colors.navUnselectedLabel,
-    textShadowColor: isLight ? 'transparent' : 'rgba(0, 0, 0, 0.35)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
   },
   tabLabelActive: {
-    fontWeight: '800' as const,
     color: Colors.buttonText,
-    textShadowColor: 'transparent',
   },
 });

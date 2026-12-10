@@ -2,6 +2,8 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { openLocalDatabase, type LocalSQLiteDatabase } from './sqliteClient';
 import { FULL_SEED_EXERCISES, SEED_CATALOG_VERSION } from './seedData';
+import { matchCatalogExercise } from '../plan/matchCatalogExercise';
+import { Exercise } from '../types';
 
 let dbInstance: LocalSQLiteDatabase | null = null;
 
@@ -247,10 +249,61 @@ export const initializeDatabase = async () => {
       });
       insertStmt.finalizeSync();
     }
+
+    // Auto-migrate previously imported duplicate custom exercises to built-in catalog IDs
+    // Preserves 100% of workout logs, PRs, and per-exercise restSeconds without re-importing.
+    migrateDuplicateCustomExercisesSQLite(db);
   } catch (error) {
     console.error('Failed to initialize database:', error);
   }
 };
+
+// TODO(cleanup): Safe to remove `migrateDuplicateCustomExercisesSQLite` in the next-to-next build
+// once existing dev/test installs have run this one-time migration.
+const DEDUP_CUSTOM_MIGRATION_KEY = 'migration.dedupCustomCatalog.v1';
+
+function migrateDuplicateCustomExercisesSQLite(db: LocalSQLiteDatabase) {
+  try {
+    const doneRow = db.getFirstSync<{ value: string }>(
+      `SELECT value FROM app_settings WHERE key = ?;`,
+      [DEDUP_CUSTOM_MIGRATION_KEY]
+    );
+    if (doneRow?.value === '1') return;
+
+    const allRaw = db.getAllSync<any>(`SELECT * FROM exercises;`);
+    const allExercises: Exercise[] = allRaw.map((r) => ({ ...r, isCustom: Boolean(r.isCustom) }));
+    const catalogOnly = allExercises.filter((e) => !e.isCustom);
+    const customOnly = allExercises.filter((e) => e.isCustom);
+
+    const remaps: Array<{ fromId: string; toId: string }> = [];
+    if (catalogOnly.length > 0 && customOnly.length > 0) {
+      for (const custom of customOnly) {
+        const match = matchCatalogExercise(
+          { id: custom.id, name: custom.name, equipment: custom.equipment, muscle: custom.category },
+          catalogOnly
+        );
+        if (match && match.id !== custom.id) {
+          remaps.push({ fromId: custom.id, toId: match.id });
+        }
+      }
+    }
+
+    db.withTransactionSync(() => {
+      for (const { fromId, toId } of remaps) {
+        db.runSync(`UPDATE routine_exercises SET exerciseId = ? WHERE exerciseId = ?;`, [toId, fromId]);
+        db.runSync(`UPDATE set_logs SET exerciseId = ? WHERE exerciseId = ?;`, [toId, fromId]);
+        db.runSync(`UPDATE personal_records SET exerciseId = ? WHERE exerciseId = ?;`, [toId, fromId]);
+        db.runSync(`DELETE FROM exercises WHERE id = ?;`, [fromId]);
+      }
+      db.runSync(
+        `INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, '1');`,
+        [DEDUP_CUSTOM_MIGRATION_KEY]
+      );
+    });
+  } catch (err) {
+    console.warn('Duplicate custom exercise migration skipped:', err);
+  }
+}
 
 const initWebStorage = async () => {
   const existing = await AsyncStorage.getItem(WEB_STORAGE_KEYS.EXERCISES);

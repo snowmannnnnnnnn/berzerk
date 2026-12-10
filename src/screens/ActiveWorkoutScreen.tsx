@@ -28,7 +28,7 @@ import {
   Check,
   Undo2,
 } from 'lucide-react-native';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getNestedRadius } from '../theme/radius';
 import { Card } from '../components/Card';
@@ -1063,24 +1063,21 @@ export const ActiveWorkoutScreen: React.FC = () => {
 
   const modalExerciseIndex = activeRest ? activeRest.exIndex : 0;
   const modalExercise = activeExercises[modalExerciseIndex];
-  const cardMinHeight = Math.max(380, Math.round(windowHeight * 0.66));
   const innerCardRadius = getNestedRadius(22, 1, 18, 11);
   const keyboardHeight = useKeyboardHeight();
 
   return (
     <View style={styles.container}>
       <AmbientBackdrop />
-      {/* Floating Liquid Glass Top Bar with iPhone 16 Pro Safe Area */}
-      <GlassSurface
-        borderRadius={0}
-        blurIntensity={65}
-        style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}
-      >
+      {/* Solid Cockpit Top Bar */}
+      <View style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}>
         <View style={styles.topBarLeft}>
-          <TouchableOpacity onPress={() => setLeaveModalVisible(true)} activeOpacity={0.8}>
-            <GlassSurface interactive borderRadius={12} style={styles.backIconBtn}>
-              <ChevronLeft size={20} color={Colors.text} />
-            </GlassSurface>
+          <TouchableOpacity
+            onPress={() => setLeaveModalVisible(true)}
+            activeOpacity={0.8}
+            style={styles.backIconBtn}
+          >
+            <ChevronLeft size={20} color={Colors.text} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <View style={styles.titleRow}>
@@ -1090,49 +1087,38 @@ export const ActiveWorkoutScreen: React.FC = () => {
               {activeDeload ? <Badge label="DELOAD" variant="warning" size="sm" /> : null}
             </View>
             <View style={styles.topMetaRow}>
-              <Text style={styles.elapsedTimerText}>⏱ {formatElapsedTime(elapsedSeconds)}</Text>
+              <Text style={styles.elapsedTimerText}>{formatElapsedTime(elapsedSeconds)}</Text>
               <View style={styles.liveVolPill}>
-                <Text style={styles.liveVolText}>Vol {formatVolume(liveSessionVolume)}</Text>
+                <Text style={styles.liveVolText}>VOL {formatVolume(liveSessionVolume)}</Text>
               </View>
             </View>
           </View>
         </View>
 
-        <GlassGroup spacing={8} style={styles.topBarActions}>
+        <View style={styles.topBarActions}>
           <TouchableOpacity
             onPress={() => setPlateCalcVisible(true)}
             activeOpacity={0.8}
+            style={styles.quickToolBtn}
           >
-            <GlassSurface interactive borderRadius={12} style={styles.quickToolBtn}>
-              <Disc size={18} color={Colors.text} />
-            </GlassSurface>
+            <Disc size={17} color={Colors.text} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => setRestModalVisible(true)}
             activeOpacity={0.8}
+            style={[
+              styles.quickToolBtn,
+              globalRemaining !== null && globalRemaining > 0 && styles.timerBtnLive,
+            ]}
           >
-            <GlassSurface
-              interactive
-              borderRadius={12}
-              tintColor={
-                globalRemaining !== null && globalRemaining > 0
-                  ? Colors.primarySoft
-                  : undefined
-              }
-              style={[
-                styles.quickToolBtn,
-                globalRemaining !== null && globalRemaining > 0 && styles.timerBtnLive,
-              ]}
-            >
-              <Timer size={18} color={Colors.primary} />
-              {globalRemaining !== null && globalRemaining > 0 ? (
-                <Text style={styles.topRestCountdown}>{formatCountdown(globalRemaining)}</Text>
-              ) : null}
-            </GlassSurface>
+            <Timer size={17} color={Colors.primary} />
+            {globalRemaining !== null && globalRemaining > 0 ? (
+              <Text style={styles.topRestCountdown}>{formatCountdown(globalRemaining)}</Text>
+            ) : null}
           </TouchableOpacity>
           <Button title="FINISH" size="sm" variant="primary" onPress={handleFinishWorkout} />
-        </GlassGroup>
-      </GlassSurface>
+        </View>
+      </View>
 
       {errorBanner ? (
         <View style={styles.errorBanner}>
@@ -1172,12 +1158,14 @@ export const ActiveWorkoutScreen: React.FC = () => {
           const volDelta = Math.round(exVolume - prevExVolume);
 
           return (
-            <Card key={exIdx} style={{ ...styles.exerciseCard, minHeight: cardMinHeight }}>
+            <Card key={exIdx} style={styles.exerciseCard}>
               {/* Exercise Header */}
               <View style={styles.exerciseHeader}>
                 <View style={styles.exTitleContainer}>
                   <Text style={styles.exNameText}>{exItem.exercise.name}</Text>
-                  <Text style={styles.exMetaLine}>{buildExerciseSubtitle(exItem)}</Text>
+                  {exItem.model && !/^\d+\s*sets?/i.test(exItem.model.trim()) ? (
+                    <Text style={styles.exMetaLine}>{exItem.model.toUpperCase()}</Text>
+                  ) : null}
                   <Text style={styles.exCategoryText}>
                     {exItem.exercise.category} • {exItem.exercise.equipment}
                   </Text>
@@ -1279,7 +1267,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
                       </Text>
 
                       <TextInput
-                        style={[styles.numericInput, { borderRadius: innerCardRadius }]}
+                        style={styles.numericInput}
                         keyboardType="number-pad"
                         placeholder={set.targetRepsLabel}
                         placeholderTextColor={Colors.textMuted}
@@ -1292,7 +1280,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
                       />
 
                       <TextInput
-                        style={[styles.numericInput, { borderRadius: innerCardRadius }]}
+                        style={styles.numericInput}
                         keyboardType="decimal-pad"
                         placeholder="0"
                         placeholderTextColor={Colors.textMuted}
@@ -1612,9 +1600,9 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
       alignItems: 'center',
       paddingHorizontal: 14,
       paddingBottom: 12,
-      borderWidth: 0,
+      backgroundColor: Colors.backgroundSecondary,
       borderBottomWidth: 1,
-      borderBottomColor: isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.12)',
+      borderBottomColor: Colors.cardBorder,
       gap: 8,
     },
   topBarLeft: {
@@ -1626,6 +1614,10 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   backIconBtn: {
     width: 36,
     height: 36,
+    borderRadius: 6,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1635,8 +1627,10 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     gap: 6,
   },
   workoutTitleText: {
+    fontFamily: FontFamily.displayExtraBold,
     fontSize: 17,
-    fontWeight: '900',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
     color: Colors.text,
     flexShrink: 1,
   },
@@ -1647,42 +1641,53 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     marginTop: 3,
   },
   elapsedTimerText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
     color: Colors.primary,
+    fontVariant: ['tabular-nums'],
   },
   liveVolPill: {
-    backgroundColor: Colors.primarySoft,
+    backgroundColor: Colors.card,
     borderWidth: 1,
-    borderColor: Colors.primaryBorder,
-    borderRadius: 8,
+    borderColor: Colors.cardBorder,
+    borderRadius: 3,
     paddingVertical: 2,
-    paddingHorizontal: 7,
+    paddingHorizontal: 6,
   },
   liveVolText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: Colors.primary,
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   topBarActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   quickToolBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
-    padding: 8,
+    minWidth: 36,
+    height: 36,
+    paddingHorizontal: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
   },
   timerBtnLive: {
+    backgroundColor: Colors.primarySoft,
     borderColor: Colors.primaryBorder,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
   },
   topRestCountdown: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 12,
-    fontWeight: '900',
     color: Colors.primary,
+    fontVariant: ['tabular-nums'],
   },
   errorBanner: {
     flexDirection: 'row',
@@ -1708,33 +1713,38 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     gap: 18,
   },
   exerciseCard: {
-    padding: 18,
-    borderRadius: 22,
-    justifyContent: 'space-between',
+    padding: 15,
+    borderRadius: 6,
   },
   exerciseHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 14,
+    marginBottom: 12,
     gap: 8,
   },
   exTitleContainer: {
     flex: 1,
   },
   exNameText: {
-    fontSize: 19,
-    fontWeight: '900',
+    fontFamily: FontFamily.displayBold,
+    fontSize: 18,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
     color: Colors.text,
   },
   exMetaLine: {
-    fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
     color: Colors.primary,
     marginTop: 3,
+    fontVariant: ['tabular-nums'],
   },
   exCategoryText: {
-    fontSize: 11,
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 10,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
     color: Colors.textSecondary,
     marginTop: 3,
   },
@@ -1745,13 +1755,15 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     marginTop: 4,
   },
   exVolumeText: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 11,
-    fontWeight: '800',
-    color: Colors.sky,
+    color: Colors.telemetry,
+    fontVariant: ['tabular-nums'],
   },
   exVolumeDelta: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 11,
-    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   exVolumeDeltaPos: {
     color: Colors.success,
@@ -1781,7 +1793,7 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   iconActionBtn: {
     width: 34,
     height: 34,
-    borderRadius: 10,
+    borderRadius: 4,
     backgroundColor: Colors.cardElevated,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
@@ -1798,16 +1810,17 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   tableHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingBottom: 10,
+    paddingBottom: 8,
     borderBottomWidth: 1,
     borderBottomColor: Colors.cardBorder,
-    marginBottom: 10,
+    marginBottom: 8,
     gap: 10,
   },
   colHeader: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: Colors.textSecondary,
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.9,
+    color: Colors.textMuted,
     textAlign: 'center',
   },
   colSet: {
@@ -1825,10 +1838,9 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     flex: 1,
   },
   setsContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    gap: 14,
-    paddingVertical: 6,
+    gap: 10,
+    paddingTop: 8,
+    paddingBottom: 12,
   },
   setRow: {
     flexDirection: 'row',
@@ -1837,28 +1849,31 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   },
   setNumText: {
     width: 34,
-    fontSize: 16,
-    fontWeight: '800',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 15,
     color: Colors.text,
+    fontVariant: ['tabular-nums'],
   },
   prevText: {
     flex: 1.35,
-    fontSize: 13,
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 12,
     color: Colors.textSecondary,
-    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   numericInput: {
     flex: 1,
-    height: 46,
+    height: 44,
     backgroundColor: Colors.inputBg,
-    borderRadius: 12,
+    borderRadius: 4,
     paddingHorizontal: 10,
     color: Colors.text,
+    fontFamily: FontFamily.monoBold,
     fontSize: 16,
-    fontWeight: '800',
     textAlign: 'center',
     borderWidth: 1,
     borderColor: Colors.inputBorder,
+    fontVariant: ['tabular-nums'],
   },
   exActionRow: {
     flexDirection: 'row',

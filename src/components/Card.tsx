@@ -1,59 +1,119 @@
 import React from 'react';
-import { View, ViewStyle, TouchableOpacity } from 'react-native';
+import { StyleSheet, View, ViewStyle, TouchableOpacity, StyleProp } from 'react-native';
 import { Shadows, ThemeColors } from '../theme/colors';
-import { useThemedStyles } from '../theme/ThemeContext';
+import { useTheme, useThemedStyles } from '../theme/ThemeContext';
+import { GlassSurface } from './GlassSurface';
 
 interface CardProps {
   children: React.ReactNode;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   onPress?: () => void;
   elevated?: boolean;
   glow?: boolean;
+  solid?: boolean;
+  accentStripeColor?: string;
 }
 
-export const Card: React.FC<CardProps> = ({ children, style, onPress, elevated, glow }) => {
+export const Card: React.FC<CardProps> = ({
+  children,
+  style,
+  onPress,
+  elevated,
+  glow,
+  solid = true,
+  accentStripeColor,
+}) => {
+  const { isLight } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const containerStyle = [
-    styles.card,
-    elevated && styles.elevated,
+
+  const flatStyle = StyleSheet.flatten(style) || {};
+  const resolvedRadius =
+    typeof flatStyle.borderRadius === 'number' ? flatStyle.borderRadius : 6;
+
+  if (solid) {
+    const solidStyle = [
+      styles.solidCard,
+      elevated && styles.solidElevated,
+      glow && styles.glow,
+      accentStripeColor
+        ? {
+            borderLeftWidth: 4,
+            borderLeftColor: accentStripeColor,
+          }
+        : null,
+      style,
+    ];
+    if (onPress) {
+      return (
+        <TouchableOpacity style={solidStyle} onPress={onPress} activeOpacity={0.82}>
+          {children}
+        </TouchableOpacity>
+      );
+    }
+    return <View style={solidStyle}>{children}</View>;
+  }
+
+  const glassTint = isLight
+    ? elevated
+      ? 'rgba(247, 249, 250, 0.88)'
+      : 'rgba(247, 249, 250, 0.78)'
+    : elevated
+    ? 'rgba(20, 25, 36, 0.88)'
+    : 'rgba(14, 18, 27, 0.82)';
+
+  const glassStyle = [
+    styles.glassCard,
+    elevated && styles.glassElevated,
     glow && styles.glow,
     style,
   ];
 
+  const surface = (
+    <GlassSurface
+      borderRadius={resolvedRadius}
+      blurIntensity={isLight ? 44 : 40}
+      tintColor={glassTint}
+      style={glassStyle}
+    >
+      {children}
+    </GlassSurface>
+  );
+
   if (onPress) {
     return (
-      <TouchableOpacity style={containerStyle} onPress={onPress} activeOpacity={0.75}>
-        {children}
+      <TouchableOpacity onPress={onPress} activeOpacity={0.82}>
+        {surface}
       </TouchableOpacity>
     );
   }
 
-  return <View style={containerStyle}>{children}</View>;
+  return surface;
 };
 
 const createStyles = (Colors: ThemeColors, isLight: boolean) => ({
-  card: {
-    backgroundColor: Colors.card,
-    borderRadius: 14,
-    padding: 16,
+  glassCard: {
+    borderRadius: 6,
+    padding: 14,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    ...(isLight
-      ? {
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 2 },
-          shadowOpacity: 0.06,
-          shadowRadius: 6,
-          elevation: 2,
-        }
-      : Shadows.card),
+    overflow: 'hidden' as const,
   },
-  elevated: {
+  glassElevated: {
+    borderColor: Colors.borderLight,
+  },
+  solidCard: {
+    backgroundColor: Colors.card,
+    borderRadius: 6,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    ...(isLight ? {} : Shadows.card),
+  },
+  solidElevated: {
     backgroundColor: Colors.cardElevated,
     borderColor: Colors.borderLight,
   },
   glow: {
     borderColor: Colors.primary,
-    ...Shadows.glow,
   },
 });

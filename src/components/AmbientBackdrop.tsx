@@ -1,41 +1,31 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeContext';
 
+/**
+ * Architectural technical dot-matrix canvas (Nova-1 / WipEout cockpit aesthetic).
+ * Replaces soft radial gradient blobs with a crisp 16px SVG dot grid.
+ */
 export const AmbientBackdrop: React.FC = () => {
   const { colors } = useTheme();
-  const op = colors.ambientOpacity;
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Svg width="100%" height="100%" preserveAspectRatio="none">
+      <Svg width="100%" height="100%">
         <Defs>
-          <RadialGradient id="glowPrimaryTop" cx="84%" cy="10%" rx="55%" ry="38%">
-            <Stop offset="0%" stopColor={colors.primary} stopOpacity={String(op)} />
-            <Stop offset="100%" stopColor={colors.primary} stopOpacity="0" />
-          </RadialGradient>
-
-          <RadialGradient id="glowAccentMid" cx="14%" cy="46%" rx="52%" ry="36%">
-            <Stop offset="0%" stopColor={colors.accent} stopOpacity={String(op * 0.78)} />
-            <Stop offset="100%" stopColor={colors.accent} stopOpacity="0" />
-          </RadialGradient>
-
-          <RadialGradient id="glowPeachBottom" cx="32%" cy="92%" rx="52%" ry="32%">
-            <Stop offset="0%" stopColor={colors.peach} stopOpacity={String(op * 0.85)} />
-            <Stop offset="100%" stopColor={colors.peach} stopOpacity="0" />
-          </RadialGradient>
-
-          <RadialGradient id="glowPrimaryBottom" cx="72%" cy="94%" rx="48%" ry="30%">
-            <Stop offset="0%" stopColor={colors.primary} stopOpacity={String(op * 0.9)} />
-            <Stop offset="100%" stopColor={colors.primary} stopOpacity="0" />
-          </RadialGradient>
+          <Pattern
+            id="cockpitDotGrid"
+            x="0"
+            y="0"
+            width="16"
+            height="16"
+            patternUnits="userSpaceOnUse"
+          >
+            <Circle cx="1.5" cy="1.5" r="1" fill={colors.gridLine} />
+          </Pattern>
         </Defs>
-
-        <Rect x="0" y="0" width="100%" height="100%" fill="url(#glowPrimaryTop)" />
-        <Rect x="0" y="0" width="100%" height="100%" fill="url(#glowAccentMid)" />
-        <Rect x="0" y="0" width="100%" height="100%" fill="url(#glowPeachBottom)" />
-        <Rect x="0" y="0" width="100%" height="100%" fill="url(#glowPrimaryBottom)" />
+        <Rect x="0" y="0" width="100%" height="100%" fill="url(#cockpitDotGrid)" />
       </Svg>
     </View>
   );

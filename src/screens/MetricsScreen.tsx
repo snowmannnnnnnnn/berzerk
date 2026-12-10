@@ -24,7 +24,7 @@ import {
   Upload,
   ShieldCheck,
 } from 'lucide-react-native';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
@@ -32,6 +32,7 @@ import { Button } from '../components/Button';
 import { ChartLine } from '../components/ChartLine';
 import { KeyboardDoneBar, useKeyboardHeight } from '../components/KeyboardDoneBar';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
+import { GlassSurface } from '../components/GlassSurface';
 import { BodyMetricRepository } from '../database/repositories/bodyMetricRepository';
 import { PRRepository } from '../database/repositories/prRepository';
 import { WorkoutLogRepository, VolumeStats } from '../database/repositories/workoutLogRepository';
@@ -43,13 +44,13 @@ import { BodyMetric, PersonalRecord } from '../types';
 type ProgressTileKey = 'volume' | 'prs' | 'weight' | 'splits';
 
 export const MetricsScreen: React.FC = () => {
-  const { colors: Colors } = useTheme();
+  const { colors: Colors, isLight } = useTheme();
   const styles = useThemedStyles(createStyles);
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
 
-  const [activeTile, setActiveTile] = useState<ProgressTileKey>('volume');
+  const [activeTile, setActiveTile] = useState<ProgressTileKey>('weight');
   const [logModalVisible, setLogModalVisible] = useState(false);
 
   const [prs, setPrs] = useState<PersonalRecord[]>([]);
@@ -63,7 +64,7 @@ export const MetricsScreen: React.FC = () => {
   const [chestInput, setChestInput] = useState('');
   const [armsInput, setArmsInput] = useState('');
   const [thighsInput, setThighsInput] = useState('');
-  const [selectedDate] = useState(getTodayDateString());
+  const [selectedDate, setSelectedDate] = useState(() => getTodayDateString());
   const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   const loadData = async () => {
@@ -93,11 +94,13 @@ export const MetricsScreen: React.FC = () => {
 
   useFocusEffect(
     useCallback(() => {
+      setSelectedDate(getTodayDateString());
       loadData();
     }, [])
   );
 
   const openLogModal = () => {
+    setSelectedDate(getTodayDateString());
     setFeedback(null);
     setLogModalVisible(true);
   };
@@ -177,109 +180,169 @@ export const MetricsScreen: React.FC = () => {
           </View>
         ) : null}
 
-        {/* 2x2 Summary Tile Grid */}
+        {/* 2x2 Summary Tile Grid (Row 1: Bodyweight, Records | Row 2: Volume, Splits) */}
         <View style={styles.tileGrid}>
           {/* Row 1 */}
           <View style={styles.tileRow}>
             <TouchableOpacity
-              style={[styles.tile, activeTile === 'volume' && styles.tileActive]}
-              onPress={() => setActiveTile('volume')}
+              style={styles.tileWrap}
+              onPress={() => setActiveTile('weight')}
               activeOpacity={0.82}
             >
-              <View style={styles.tileTop}>
-                <Text style={styles.tileLabel}>VOLUME</Text>
-                <View style={[styles.tileIconBox, { backgroundColor: Colors.primarySoft }]}>
-                  <BarChart3 size={14} color={Colors.primary} />
+              <GlassSurface
+                borderRadius={20}
+                blurIntensity={isLight ? 56 : 48}
+                tintColor={
+                  activeTile === 'weight'
+                    ? isLight
+                      ? 'rgba(255, 255, 255, 0.66)'
+                      : 'rgba(32, 36, 48, 0.62)'
+                    : isLight
+                    ? 'rgba(255, 255, 255, 0.44)'
+                    : 'rgba(22, 25, 34, 0.42)'
+                }
+                style={[styles.tile, activeTile === 'weight' && styles.tileActive]}
+              >
+                <View style={styles.tileTop}>
+                  <Text style={styles.tileLabel}>BODYWEIGHT</Text>
+                  <View style={[styles.tileIconBox, { backgroundColor: Colors.inputBg }]}>
+                    <Scale size={14} color={Colors.sky} />
+                  </View>
                 </View>
-              </View>
-              <View>
-                <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
-                  {formatVolume(volumeStats?.thisWeekVolume ?? 0)}
-                </Text>
-                {weekDelta !== null && weekDelta !== undefined ? (
-                  <Text
-                    style={[
-                      styles.tileSub,
-                      { color: weekDelta >= 0 ? Colors.success : Colors.danger, fontWeight: '700' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {weekDelta >= 0 ? `+${weekDelta}%` : `${weekDelta}%`} vs last wk
+                <View>
+                  <Text style={styles.tileValue} numberOfLines={1}>
+                    {currentWeight > 0 ? `${currentWeight} kg` : '—'}
                   </Text>
-                ) : (
                   <Text style={styles.tileSub} numberOfLines={1}>
-                    This week · Mon–Sun
+                    {currentRolling > 0 ? `7d avg · ${currentRolling} kg` : 'Tap + to log weight'}
                   </Text>
-                )}
-              </View>
+                </View>
+              </GlassSurface>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.tile, activeTile === 'prs' && styles.tileActive]}
+              style={styles.tileWrap}
               onPress={() => setActiveTile('prs')}
               activeOpacity={0.82}
             >
-              <View style={styles.tileTop}>
-                <Text style={styles.tileLabel}>RECORDS</Text>
-                <View style={[styles.tileIconBox, { backgroundColor: Colors.goldGlow }]}>
-                  <Trophy size={14} color={Colors.gold} />
+              <GlassSurface
+                borderRadius={20}
+                blurIntensity={isLight ? 56 : 48}
+                tintColor={
+                  activeTile === 'prs'
+                    ? isLight
+                      ? 'rgba(255, 255, 255, 0.66)'
+                      : 'rgba(32, 36, 48, 0.62)'
+                    : isLight
+                    ? 'rgba(255, 255, 255, 0.44)'
+                    : 'rgba(22, 25, 34, 0.42)'
+                }
+                style={[styles.tile, activeTile === 'prs' && styles.tileActive]}
+              >
+                <View style={styles.tileTop}>
+                  <Text style={styles.tileLabel}>RECORDS</Text>
+                  <View style={[styles.tileIconBox, { backgroundColor: Colors.goldGlow }]}>
+                    <Trophy size={14} color={Colors.gold} />
+                  </View>
                 </View>
-              </View>
-              <View>
-                <Text style={styles.tileValue} numberOfLines={1}>
-                  {prs.length} PR{prs.length === 1 ? '' : 's'}
-                </Text>
-                <Text style={styles.tileSub} numberOfLines={1}>
-                  {latestPr ? `${latestPr.exerciseName} · ${latestPr.value} kg` : 'No PRs logged yet'}
-                </Text>
-              </View>
+                <View>
+                  <Text style={styles.tileValue} numberOfLines={1}>
+                    {prs.length} PR{prs.length === 1 ? '' : 's'}
+                  </Text>
+                  <Text style={styles.tileSub} numberOfLines={1}>
+                    {latestPr ? `${latestPr.exerciseName} · ${latestPr.value} kg` : 'No PRs logged yet'}
+                  </Text>
+                </View>
+              </GlassSurface>
             </TouchableOpacity>
           </View>
 
           {/* Row 2 */}
           <View style={styles.tileRow}>
             <TouchableOpacity
-              style={[styles.tile, activeTile === 'weight' && styles.tileActive]}
-              onPress={() => setActiveTile('weight')}
+              style={styles.tileWrap}
+              onPress={() => setActiveTile('volume')}
               activeOpacity={0.82}
             >
-              <View style={styles.tileTop}>
-                <Text style={styles.tileLabel}>BODYWEIGHT</Text>
-                <View style={[styles.tileIconBox, { backgroundColor: Colors.inputBg }]}>
-                  <Scale size={14} color={Colors.sky} />
+              <GlassSurface
+                borderRadius={20}
+                blurIntensity={isLight ? 56 : 48}
+                tintColor={
+                  activeTile === 'volume'
+                    ? isLight
+                      ? 'rgba(255, 255, 255, 0.66)'
+                      : 'rgba(32, 36, 48, 0.62)'
+                    : isLight
+                    ? 'rgba(255, 255, 255, 0.44)'
+                    : 'rgba(22, 25, 34, 0.42)'
+                }
+                style={[styles.tile, activeTile === 'volume' && styles.tileActive]}
+              >
+                <View style={styles.tileTop}>
+                  <Text style={styles.tileLabel}>VOLUME</Text>
+                  <View style={[styles.tileIconBox, { backgroundColor: Colors.primarySoft }]}>
+                    <BarChart3 size={14} color={Colors.primary} />
+                  </View>
                 </View>
-              </View>
-              <View>
-                <Text style={styles.tileValue} numberOfLines={1}>
-                  {currentWeight > 0 ? `${currentWeight} kg` : '—'}
-                </Text>
-                <Text style={styles.tileSub} numberOfLines={1}>
-                  {currentRolling > 0 ? `7d avg · ${currentRolling} kg` : 'Tap + to log weight'}
-                </Text>
-              </View>
+                <View>
+                  <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
+                    {formatVolume(volumeStats?.thisWeekVolume ?? 0)}
+                  </Text>
+                  {weekDelta !== null && weekDelta !== undefined ? (
+                    <Text
+                      style={[
+                        styles.tileSub,
+                        { color: weekDelta >= 0 ? Colors.success : Colors.danger, fontWeight: '700' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {weekDelta >= 0 ? `+${weekDelta}%` : `${weekDelta}%`} vs last wk
+                    </Text>
+                  ) : (
+                    <Text style={styles.tileSub} numberOfLines={1}>
+                      This week · Mon–Sun
+                    </Text>
+                  )}
+                </View>
+              </GlassSurface>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.tile, activeTile === 'splits' && styles.tileActive]}
+              style={styles.tileWrap}
               onPress={() => setActiveTile('splits')}
               activeOpacity={0.82}
             >
-              <View style={styles.tileTop}>
-                <Text style={styles.tileLabel}>SPLITS</Text>
-                <View style={[styles.tileIconBox, { backgroundColor: Colors.accentSoft }]}>
-                  <Layers size={14} color={Colors.accent} />
+              <GlassSurface
+                borderRadius={20}
+                blurIntensity={isLight ? 56 : 48}
+                tintColor={
+                  activeTile === 'splits'
+                    ? isLight
+                      ? 'rgba(255, 255, 255, 0.66)'
+                      : 'rgba(32, 36, 48, 0.62)'
+                    : isLight
+                    ? 'rgba(255, 255, 255, 0.44)'
+                    : 'rgba(22, 25, 34, 0.42)'
+                }
+                style={[styles.tile, activeTile === 'splits' && styles.tileActive]}
+              >
+                <View style={styles.tileTop}>
+                  <Text style={styles.tileLabel}>SPLITS</Text>
+                  <View style={[styles.tileIconBox, { backgroundColor: Colors.accentSoft }]}>
+                    <Layers size={14} color={Colors.accent} />
+                  </View>
                 </View>
-              </View>
-              <View>
-                <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
-                  {formatVolume(volumeStats?.allTimeVolume ?? 0, { allowTonnes: true })}
-                </Text>
-                <Text style={styles.tileSub} numberOfLines={1}>
-                  {volumeStats?.totalWorkouts ?? 0} workout
-                  {volumeStats?.totalWorkouts === 1 ? '' : 's'}
-                  {topSplit ? ` · ${topSplit.group}` : ''}
-                </Text>
-              </View>
+                <View>
+                  <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
+                    {formatVolume(volumeStats?.allTimeVolume ?? 0, { allowTonnes: true })}
+                  </Text>
+                  <Text style={styles.tileSub} numberOfLines={1}>
+                    {volumeStats?.totalWorkouts ?? 0} workout
+                    {volumeStats?.totalWorkouts === 1 ? '' : 's'}
+                    {topSplit ? ` · ${topSplit.group}` : ''}
+                  </Text>
+                </View>
+              </GlassSurface>
             </TouchableOpacity>
           </View>
         </View>
@@ -710,66 +773,71 @@ const createStyles = (Colors: ThemeColors) =>
       flexDirection: 'row',
       gap: 11,
     },
-    tile: {
+    tileWrap: {
       flex: 1,
-      backgroundColor: Colors.card,
-      borderRadius: 20,
-      borderWidth: 1.5,
+    },
+    tile: {
+      borderRadius: 6,
+      borderWidth: 1,
       borderColor: Colors.cardBorder,
-      padding: 14,
-      minHeight: 114,
+      backgroundColor: Colors.card,
+      padding: 13,
+      minHeight: 108,
       justifyContent: 'space-between',
+      overflow: 'hidden',
     },
     tileActive: {
       borderColor: Colors.primary,
-      backgroundColor: Colors.cardElevated,
+      borderLeftWidth: 4,
+      borderLeftColor: Colors.primary,
     },
     tileTop: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      marginBottom: 10,
+      marginBottom: 8,
     },
     tileLabel: {
-      fontSize: 10.5,
-      fontWeight: '800',
-      letterSpacing: 0.6,
-      color: Colors.textSecondary,
+      fontFamily: FontFamily.monoBold,
+      fontSize: 10,
+      letterSpacing: 0.9,
+      color: Colors.textMuted,
     },
     tileIconBox: {
-      width: 28,
-      height: 28,
-      borderRadius: 9,
+      width: 26,
+      height: 26,
+      borderRadius: 4,
       alignItems: 'center',
       justifyContent: 'center',
     },
     tileValue: {
-      fontSize: 21,
-      fontWeight: '900',
+      fontFamily: FontFamily.monoBold,
+      fontSize: 20,
       color: Colors.text,
       letterSpacing: -0.4,
+      fontVariant: ['tabular-nums'],
     },
     tileSub: {
-      fontSize: 11,
-      fontWeight: '600',
+      fontFamily: FontFamily.monoMedium,
+      fontSize: 10,
       color: Colors.textSecondary,
       marginTop: 3,
     },
     detailCard: {
-      padding: 16,
-      borderRadius: 20,
+      padding: 15,
+      borderRadius: 6,
     },
     detailHeader: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      marginBottom: 14,
+      marginBottom: 12,
       gap: 8,
     },
     detailTitle: {
+      fontFamily: FontFamily.displayBold,
       fontSize: 12,
-      fontWeight: '800',
-      letterSpacing: 0.7,
+      letterSpacing: 1.0,
       color: Colors.textSecondary,
     },
     headerActionPill: {
@@ -777,19 +845,23 @@ const createStyles = (Colors: ThemeColors) =>
       alignItems: 'center',
       gap: 5,
       backgroundColor: Colors.primarySoft,
-      borderRadius: 999,
-      paddingHorizontal: 10,
+      borderWidth: 1,
+      borderColor: Colors.primaryBorder,
+      borderRadius: 4,
+      paddingHorizontal: 9,
       paddingVertical: 5,
     },
     headerActionPillText: {
-      fontSize: 11,
-      fontWeight: '800',
+      fontFamily: FontFamily.monoBold,
+      fontSize: 10,
+      letterSpacing: 0.6,
+      textTransform: 'uppercase',
       color: Colors.primary,
     },
     deltaPill: {
-      paddingHorizontal: 8,
+      paddingHorizontal: 7,
       paddingVertical: 3,
-      borderRadius: 8,
+      borderRadius: 3,
     },
     deltaPillPos: {
       backgroundColor: Colors.successGlow,

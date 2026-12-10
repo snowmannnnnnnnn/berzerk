@@ -6,12 +6,13 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "backgroundColor": "#0E0F12",
+    "backgroundColor": "#0A0D13",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
+      "image": "./assets/icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#090A0D"
+      "backgroundColor": "#0A0D13"
     },
     "ios": {
       "supportsTablet": true,
@@ -28,7 +29,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#090A0D"
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#0A0D13"
       }
     },
     "plugins": [
@@ -61,7 +63,8 @@
         {
           "enableRemoteNotifications": false
         }
-      ]
+      ],
+      "expo-font"
     ],
     "extra": {
       "eas": {

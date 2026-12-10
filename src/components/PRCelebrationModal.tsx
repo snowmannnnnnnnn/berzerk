@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
 import { Trophy, Flame, Sparkles, Check } from 'lucide-react-native';
 import { Shadows, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
+import { BerzerkMark } from './BerzerkMark';
 
 interface PRCelebrationModalProps {
   visible: boolean;
@@ -29,6 +30,10 @@ export const PRCelebrationModal: React.FC<PRCelebrationModalProps> = ({
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={styles.container}>
+          {/* Subtle Brand Stamp */}
+          <View style={styles.brandStamp}>
+            <BerzerkMark size={16} />
+          </View>
           {/* Glowing Trophy Icon */}
           <View style={styles.trophyWrapper}>
             <Trophy size={48} color={Colors.gold} />
@@ -78,19 +83,26 @@ const createStyles = (Colors: ThemeColors) =>
     width: '100%',
     maxWidth: 360,
     backgroundColor: Colors.card,
-    borderRadius: 24,
-    padding: 28,
+    borderRadius: 6,
+    padding: 24,
     alignItems: 'center',
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: Colors.gold,
+    position: 'relative',
     ...Shadows.goldGlow,
   },
+  brandStamp: {
+    position: 'absolute',
+    top: 14,
+    right: 14,
+    opacity: 0.85,
+  },
   trophyWrapper: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    backgroundColor: 'rgba(255, 214, 10, 0.15)',
-    borderWidth: 2,
+    width: 72,
+    height: 72,
+    borderRadius: 6,
+    backgroundColor: Colors.goldGlow,
+    borderWidth: 1.5,
     borderColor: Colors.gold,
     justifyContent: 'center',
     alignItems: 'center',

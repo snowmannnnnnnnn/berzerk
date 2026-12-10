@@ -8,12 +8,14 @@ import {
 } from '@expo/ui/swift-ui';
 import {
   activityBackgroundTint,
+  background,
   font,
   foregroundStyle,
   frame,
   lineLimit,
   padding,
   progressViewStyle,
+  shapes,
   tint,
 } from '@expo/ui/swift-ui/modifiers';
 import type { BerzerkRestActivityProps } from './liveActivityTypes';
@@ -24,7 +26,9 @@ const BerzerkRestLiveActivityLayout = (
 ) => {
   'widget';
 
-  const accent = props.accentHex || '#91A8C0';
+  const accent = props.accentHex || '#FF2E43';
+  const bgTint = props.bgHex || '#0A0D13';
+  const secondary = props.secondaryHex || '#3B82FF';
   const resting =
     Boolean(props.isResting) &&
     props.restEndsAtMs > props.restStartedAtMs;
@@ -33,16 +37,16 @@ const BerzerkRestLiveActivityLayout = (
     upper: new Date(props.restEndsAtMs || Date.now() + 1000),
   };
   const workoutStartDate = new Date(props.workoutStartedAtMs || Date.now());
-  const workoutTitle = props.workoutName || 'BERZERK';
-  const exerciseTitle = props.exerciseName || workoutTitle;
-  const setLabel = props.setLabel || '';
+  const workoutTitle = (props.workoutName || 'BERZERK').toUpperCase();
+  const exerciseTitle = (props.exerciseName || workoutTitle).toUpperCase();
+  const setLabel = (props.setLabel || '').toUpperCase();
 
   if (resting) {
     return {
       compactLeading: (
         <Text
           modifiers={[
-            font({ size: 11, weight: 'heavy' }),
+            font({ size: 11, weight: 'heavy', design: 'monospaced' }),
             foregroundStyle(accent),
             lineLimit(1),
           ]}
@@ -55,9 +59,9 @@ const BerzerkRestLiveActivityLayout = (
           timerInterval={restInterval}
           countsDown
           modifiers={[
-            font({ size: 12, weight: 'bold', design: 'rounded' }),
+            font({ size: 12, weight: 'bold', design: 'monospaced' }),
             foregroundStyle(accent),
-            frame({ maxWidth: 54, alignment: 'trailing' }),
+            frame({ maxWidth: 56, alignment: 'trailing' }),
             lineLimit(1),
           ]}
         />
@@ -73,17 +77,17 @@ const BerzerkRestLiveActivityLayout = (
         <VStack alignment="leading" spacing={2}>
           <Text
             modifiers={[
-              font({ size: 10, weight: 'heavy' }),
+              font({ size: 9, weight: 'heavy', design: 'monospaced' }),
               foregroundStyle(accent),
               lineLimit(1),
             ]}
           >
-            RESTING
+            REST INTERVAL
           </Text>
           <Text
             modifiers={[
-              font({ size: 13, weight: 'bold' }),
-              foregroundStyle('#FFFFFF'),
+              font({ size: 13, weight: 'heavy' }),
+              foregroundStyle('#F2F5FA'),
               lineLimit(1),
             ]}
           >
@@ -96,9 +100,9 @@ const BerzerkRestLiveActivityLayout = (
           timerInterval={restInterval}
           countsDown
           modifiers={[
-            font({ size: 22, weight: 'heavy', design: 'rounded' }),
+            font({ size: 22, weight: 'heavy', design: 'monospaced' }),
             foregroundStyle(accent),
-            frame({ maxWidth: 88, alignment: 'trailing' }),
+            frame({ maxWidth: 92, alignment: 'trailing' }),
             lineLimit(1),
           ]}
         />
@@ -113,8 +117,8 @@ const BerzerkRestLiveActivityLayout = (
           <HStack alignment="center">
             <Text
               modifiers={[
-                font({ size: 11, weight: 'semibold' }),
-                foregroundStyle('#A1A8B4'),
+                font({ size: 10, weight: 'bold', design: 'monospaced' }),
+                foregroundStyle('#99A6BF'),
                 lineLimit(1),
               ]}
             >
@@ -125,9 +129,9 @@ const BerzerkRestLiveActivityLayout = (
               date={workoutStartDate}
               dateStyle="timer"
               modifiers={[
-                font({ size: 11, weight: 'semibold', design: 'rounded' }),
-                foregroundStyle('#A1A8B4'),
-                frame({ maxWidth: 68, alignment: 'trailing' }),
+                font({ size: 10, weight: 'bold', design: 'monospaced' }),
+                foregroundStyle('#99A6BF'),
+                frame({ maxWidth: 70, alignment: 'trailing' }),
                 lineLimit(1),
               ]}
             />
@@ -135,65 +139,77 @@ const BerzerkRestLiveActivityLayout = (
         </VStack>
       ),
       banner: (
-        <VStack
-          alignment="leading"
-          spacing={8}
+        <HStack
+          alignment="center"
+          spacing={12}
           modifiers={[
-            padding({ horizontal: 16, vertical: 14 }),
-            activityBackgroundTint('#14161B'),
+            padding({ horizontal: 14, vertical: 13 }),
+            activityBackgroundTint(bgTint),
           ]}
         >
-          <HStack alignment="center">
-            <Text
-              modifiers={[
-                font({ size: 10, weight: 'heavy' }),
-                foregroundStyle(accent),
-                lineLimit(1),
-              ]}
-            >
-              BERZERK · RESTING
-            </Text>
+          {/* Left Cockpit Racing Stripe */}
+          <VStack
+            modifiers={[
+              frame({ width: 4, height: 64 }),
+              background(accent, shapes.roundedRectangle({ cornerRadius: 2 })),
+            ]}
+          >
             <Spacer />
-            <Text
-              modifiers={[
-                font({ size: 11, weight: 'semibold' }),
-                foregroundStyle('#A1A8B4'),
-                lineLimit(1),
-              ]}
-            >
-              {setLabel || workoutTitle}
-            </Text>
-          </HStack>
+          </VStack>
 
-          <HStack alignment="center" spacing={10}>
-            <Text
-              modifiers={[
-                font({ size: 16, weight: 'heavy' }),
-                foregroundStyle('#FFFFFF'),
-                lineLimit(1),
-              ]}
-            >
-              {exerciseTitle}
-            </Text>
-            <Spacer />
-            <Text
+          <VStack alignment="leading" spacing={7}>
+            <HStack alignment="center">
+              <Text
+                modifiers={[
+                  font({ size: 9, weight: 'heavy', design: 'monospaced' }),
+                  foregroundStyle(accent),
+                  lineLimit(1),
+                ]}
+              >
+                BERZERK · REST INTERVAL
+              </Text>
+              <Spacer />
+              <Text
+                modifiers={[
+                  font({ size: 10, weight: 'bold', design: 'monospaced' }),
+                  foregroundStyle('#99A6BF'),
+                  lineLimit(1),
+                ]}
+              >
+                {setLabel || workoutTitle}
+              </Text>
+            </HStack>
+
+            <HStack alignment="center" spacing={10}>
+              <Text
+                modifiers={[
+                  font({ size: 15, weight: 'heavy' }),
+                  foregroundStyle('#F2F5FA'),
+                  lineLimit(1),
+                ]}
+              >
+                {exerciseTitle}
+              </Text>
+              <Spacer />
+              <Text
+                timerInterval={restInterval}
+                countsDown
+                modifiers={[
+                  font({ size: 22, weight: 'heavy', design: 'monospaced' }),
+                  foregroundStyle(accent),
+                  frame({ maxWidth: 94, alignment: 'trailing' }),
+                  lineLimit(1),
+                ]}
+              />
+            </HStack>
+
+            <ProgressView
               timerInterval={restInterval}
-              countsDown
-              modifiers={[
-                font({ size: 22, weight: 'heavy', design: 'rounded' }),
-                foregroundStyle(accent),
-                frame({ maxWidth: 90, alignment: 'trailing' }),
-                lineLimit(1),
-              ]}
+              countsDown={false}
+              modifiers={[progressViewStyle('linear'), tint(accent)]}
             />
-          </HStack>
-
-          <ProgressView
-            timerInterval={restInterval}
-            countsDown={false}
-            modifiers={[progressViewStyle('linear'), tint(accent)]}
-          />
-        </VStack>
+          </VStack>
+        </HStack>
       ),
     };
   }
@@ -203,12 +219,12 @@ const BerzerkRestLiveActivityLayout = (
     compactLeading: (
       <Text
         modifiers={[
-          font({ size: 11, weight: 'heavy' }),
+          font({ size: 10, weight: 'heavy', design: 'monospaced' }),
           foregroundStyle(accent),
           lineLimit(1),
         ]}
       >
-        LIFT
+        LIVE
       </Text>
     ),
     compactTrailing: (
@@ -216,9 +232,9 @@ const BerzerkRestLiveActivityLayout = (
         date={workoutStartDate}
         dateStyle="timer"
         modifiers={[
-          font({ size: 12, weight: 'bold', design: 'rounded' }),
-          foregroundStyle('#FFFFFF'),
-          frame({ maxWidth: 56, alignment: 'trailing' }),
+          font({ size: 12, weight: 'bold', design: 'monospaced' }),
+          foregroundStyle('#F2F5FA'),
+          frame({ maxWidth: 58, alignment: 'trailing' }),
           lineLimit(1),
         ]}
       />
@@ -226,7 +242,7 @@ const BerzerkRestLiveActivityLayout = (
     minimal: (
       <Text
         modifiers={[
-          font({ size: 10, weight: 'heavy' }),
+          font({ size: 10, weight: 'heavy', design: 'monospaced' }),
           foregroundStyle(accent),
         ]}
       >
@@ -237,17 +253,17 @@ const BerzerkRestLiveActivityLayout = (
       <VStack alignment="leading" spacing={2}>
         <Text
           modifiers={[
-            font({ size: 10, weight: 'heavy' }),
+            font({ size: 9, weight: 'heavy', design: 'monospaced' }),
             foregroundStyle(accent),
             lineLimit(1),
           ]}
         >
-          BERZERK
+          BERZERK · LIVE
         </Text>
         <Text
           modifiers={[
             font({ size: 14, weight: 'heavy' }),
-            foregroundStyle('#FFFFFF'),
+            foregroundStyle('#F2F5FA'),
             lineLimit(1),
           ]}
         >
@@ -260,9 +276,9 @@ const BerzerkRestLiveActivityLayout = (
         date={workoutStartDate}
         dateStyle="timer"
         modifiers={[
-          font({ size: 18, weight: 'heavy', design: 'rounded' }),
-          foregroundStyle('#FFFFFF'),
-          frame({ maxWidth: 82, alignment: 'trailing' }),
+          font({ size: 18, weight: 'heavy', design: 'monospaced' }),
+          foregroundStyle('#F2F5FA'),
+          frame({ maxWidth: 86, alignment: 'trailing' }),
           lineLimit(1),
         ]}
       />
@@ -271,8 +287,8 @@ const BerzerkRestLiveActivityLayout = (
       <HStack alignment="center" modifiers={[padding({ top: 4 })]}>
         <Text
           modifiers={[
-            font({ size: 12, weight: 'semibold' }),
-            foregroundStyle('#C7CDD6'),
+            font({ size: 11, weight: 'bold', design: 'monospaced' }),
+            foregroundStyle('#99A6BF'),
             lineLimit(1),
           ]}
         >
@@ -282,8 +298,8 @@ const BerzerkRestLiveActivityLayout = (
         {setLabel ? (
           <Text
             modifiers={[
-              font({ size: 11, weight: 'bold' }),
-              foregroundStyle(accent),
+              font({ size: 10, weight: 'bold', design: 'monospaced' }),
+              foregroundStyle(secondary),
               lineLimit(1),
             ]}
           >
@@ -293,72 +309,84 @@ const BerzerkRestLiveActivityLayout = (
       </HStack>
     ),
     banner: (
-      <VStack
-        alignment="leading"
-        spacing={6}
+      <HStack
+        alignment="center"
+        spacing={12}
         modifiers={[
-          padding({ horizontal: 16, vertical: 14 }),
-          activityBackgroundTint('#14161B'),
+          padding({ horizontal: 14, vertical: 13 }),
+          activityBackgroundTint(bgTint),
         ]}
       >
-        <HStack alignment="center">
-          <Text
-            modifiers={[
-              font({ size: 10, weight: 'heavy' }),
-              foregroundStyle(accent),
-              lineLimit(1),
-            ]}
-          >
-            BERZERK · WORKOUT ACTIVE
-          </Text>
+        {/* Left Cockpit Racing Stripe */}
+        <VStack
+          modifiers={[
+            frame({ width: 4, height: 54 }),
+            background(accent, shapes.roundedRectangle({ cornerRadius: 2 })),
+          ]}
+        >
           <Spacer />
-          {setLabel ? (
-            <Text
-              modifiers={[
-                font({ size: 11, weight: 'bold' }),
-                foregroundStyle('#A1A8B4'),
-                lineLimit(1),
-              ]}
-            >
-              {setLabel}
-            </Text>
-          ) : null}
-        </HStack>
+        </VStack>
 
-        <HStack alignment="center" spacing={10}>
-          <VStack alignment="leading" spacing={2}>
+        <VStack alignment="leading" spacing={6}>
+          <HStack alignment="center">
             <Text
               modifiers={[
-                font({ size: 16, weight: 'heavy' }),
-                foregroundStyle('#FFFFFF'),
+                font({ size: 9, weight: 'heavy', design: 'monospaced' }),
+                foregroundStyle(accent),
                 lineLimit(1),
               ]}
             >
-              {workoutTitle}
+              BERZERK · SESSION ACTIVE
             </Text>
+            <Spacer />
+            {setLabel ? (
+              <Text
+                modifiers={[
+                  font({ size: 10, weight: 'bold', design: 'monospaced' }),
+                  foregroundStyle(secondary),
+                  lineLimit(1),
+                ]}
+              >
+                {setLabel}
+              </Text>
+            ) : null}
+          </HStack>
+
+          <HStack alignment="center" spacing={10}>
+            <VStack alignment="leading" spacing={2}>
+              <Text
+                modifiers={[
+                  font({ size: 15, weight: 'heavy' }),
+                  foregroundStyle('#F2F5FA'),
+                  lineLimit(1),
+                ]}
+              >
+                {workoutTitle}
+              </Text>
+              <Text
+                modifiers={[
+                  font({ size: 11, weight: 'semibold', design: 'monospaced' }),
+                  foregroundStyle('#99A6BF'),
+                  lineLimit(1),
+                ]}
+              >
+                {exerciseTitle}
+              </Text>
+            </VStack>
+            <Spacer />
             <Text
+              date={workoutStartDate}
+              dateStyle="timer"
               modifiers={[
-                font({ size: 12, weight: 'medium' }),
-                foregroundStyle('#C7CDD6'),
+                font({ size: 20, weight: 'heavy', design: 'monospaced' }),
+                foregroundStyle(accent),
+                frame({ maxWidth: 92, alignment: 'trailing' }),
                 lineLimit(1),
               ]}
-            >
-              {exerciseTitle}
-            </Text>
-          </VStack>
-          <Spacer />
-          <Text
-            date={workoutStartDate}
-            dateStyle="timer"
-            modifiers={[
-              font({ size: 20, weight: 'heavy', design: 'rounded' }),
-              foregroundStyle(accent),
-              frame({ maxWidth: 88, alignment: 'trailing' }),
-              lineLimit(1),
-            ]}
-          />
-        </HStack>
-      </VStack>
+            />
+          </HStack>
+        </VStack>
+      </HStack>
     ),
   };
 };

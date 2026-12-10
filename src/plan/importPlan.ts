@@ -13,6 +13,7 @@ import { DEFAULT_REST_RULES, getMinWorkingReps, resolveRestSeconds } from '../ut
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
 import { getTodayDateString } from '../utils/dateUtils';
 import { getWeekdayKey, hasWeeklySchedule } from '../utils/scheduleProjection';
+import { matchCatalogExercise } from './matchCatalogExercise';
 
 export interface ImportPreviewSummary {
   planId: string;
@@ -31,7 +32,6 @@ export interface ImportPreviewSummary {
 
 export async function previewImport(planFile: PlanFileV1): Promise<ImportPreviewSummary> {
   const existingExercises = await ExerciseRepository.getAll();
-  const existingExIds = new Set(existingExercises.map((e) => e.id));
 
   const activePlan = await PlanRepository.getActivePlan();
   const isUpdate = activePlan?.id === planFile.plan.id;
@@ -59,7 +59,8 @@ export async function previewImport(planFile: PlanFileV1): Promise<ImportPreview
   let newExercisesCount = 0;
   let updatedExercisesCount = 0;
   for (const ex of planFile.exercises) {
-    if (existingExIds.has(ex.id)) updatedExercisesCount++;
+    const matched = matchCatalogExercise(ex, existingExercises);
+    if (matched) updatedExercisesCount++;
     else newExercisesCount++;
   }
 
@@ -112,27 +113,46 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
   };
 
   if (Platform.OS === 'web') {
-    // 1. Upsert exercises
+    // 1. Match imported exercises against existing catalog before creating custom entries
     const exJson = await AsyncStorage.getItem(WEB_STORAGE_KEYS.EXERCISES);
     const exList: Exercise[] = exJson ? JSON.parse(exJson) : [];
     const exMap = new Map(exList.map((e) => [e.id, e]));
+    const idRemap = new Map<string, string>();
+
     for (const def of planFile.exercises) {
-      const existing = exMap.get(def.id);
-      exMap.set(def.id, {
-        id: def.id,
-        name: def.name,
-        category: def.muscle,
-        equipment: def.equipment,
-        secondaryMuscles: def.secondaryMuscles ?? existing?.secondaryMuscles,
-        movementPattern: def.movementPattern ?? existing?.movementPattern,
-        instructions: def.instructions ?? existing?.instructions,
-        isCustom: existing ? existing.isCustom : true,
-        createdAt: existing?.createdAt || now,
-      });
+      const matched = matchCatalogExercise(def, Array.from(exMap.values()));
+      if (matched) {
+        idRemap.set(def.id, matched.id);
+        // Never overwrite built-in catalog identity or mark it custom; only backfill missing metadata
+        if (matched.isCustom) {
+          exMap.set(matched.id, {
+            ...matched,
+            name: def.name,
+            category: def.muscle,
+            equipment: def.equipment,
+            secondaryMuscles: def.secondaryMuscles ?? matched.secondaryMuscles,
+            movementPattern: def.movementPattern ?? matched.movementPattern,
+            instructions: def.instructions ?? matched.instructions,
+          });
+        }
+      } else {
+        idRemap.set(def.id, def.id);
+        exMap.set(def.id, {
+          id: def.id,
+          name: def.name,
+          category: def.muscle,
+          equipment: def.equipment,
+          secondaryMuscles: def.secondaryMuscles,
+          movementPattern: def.movementPattern,
+          instructions: def.instructions,
+          isCustom: true,
+          createdAt: now,
+        });
+      }
     }
     await AsyncStorage.setItem(WEB_STORAGE_KEYS.EXERCISES, JSON.stringify(Array.from(exMap.values())));
 
-    // 2. Upsert & archive routines
+    // 2. Upsert & archive routines (preserving per-exercise rest times)
     const rJson = await AsyncStorage.getItem(WEB_STORAGE_KEYS.ROUTINES);
     let routines: Routine[] = rJson ? JSON.parse(rJson) : [];
     // Remove unlogged routines that do not belong to any plan (legacy leftovers) or aren't in this import
@@ -152,11 +172,18 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
 
     for (const day of planFile.days) {
       const existing = rMap.get(day.id);
+      const prevRestByExId = new Map<string, number>();
+      for (const prevRe of existing?.exercises || []) {
+        if (prevRe.restSeconds && prevRe.restSeconds > 0) {
+          prevRestByExId.set(prevRe.exerciseId, prevRe.restSeconds);
+        }
+      }
       const group = getGroupName(day.name);
       const groupStyle = getGroupStyle(group);
 
       const routineExercises: RoutineExercise[] = day.exercises.map((exRef, exIdx) => {
         const reId = `re_${day.id}_${exIdx}`;
+        const resolvedExerciseId = idRemap.get(exRef.exerciseId) || exRef.exerciseId;
         const workingSpecs = exRef.sets.filter((s) => s.type !== 'W');
         const effectiveSpecs = workingSpecs.length > 0 ? workingSpecs : exRef.sets;
         const sets: RoutineSet[] = effectiveSpecs.map((s, sIdx) => {
@@ -173,8 +200,12 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
           };
         });
         const minWorkingReps = getMinWorkingReps(sets);
+        const explicitOrSavedRest =
+          typeof exRef.restSeconds === 'number' && exRef.restSeconds > 0
+            ? exRef.restSeconds
+            : prevRestByExId.get(resolvedExerciseId) ?? prevRestByExId.get(exRef.exerciseId);
         const restSeconds = resolveRestSeconds({
-          explicitRestSeconds: exRef.restSeconds,
+          explicitRestSeconds: explicitOrSavedRest,
           workingSetsMinReps: minWorkingReps,
           restRules,
         });
@@ -182,7 +213,7 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
         return {
           id: reId,
           routineId: day.id,
-          exerciseId: exRef.exerciseId,
+          exerciseId: resolvedExerciseId,
           orderIndex: exIdx,
           targetSets: Math.max(1, sets.length),
           targetRepsMin: Math.min(...sets.map((s) => s.repsMin)),
@@ -213,27 +244,38 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
     const db = getDB();
     if (db) {
       db.withTransactionSync(() => {
-        // 1. Upsert exercises
+        // 1. Match imported exercises against existing catalog before inserting custom entries
+        const existingExercisesRaw = db.getAllSync<any>(`SELECT * FROM exercises;`);
+        const existingExercises: Exercise[] = existingExercisesRaw.map((row) => ({
+          ...row,
+          isCustom: Boolean(row.isCustom),
+        }));
+        const idRemap = new Map<string, string>();
+
         for (const def of planFile.exercises) {
-          const existing = db.getFirstSync<Exercise>(`SELECT * FROM exercises WHERE id = ?;`, [def.id]);
-          if (existing) {
-            db.runSync(
-              `UPDATE exercises SET name = ?, category = ?, equipment = ?,
-               secondaryMuscles = COALESCE(?, secondaryMuscles),
-               movementPattern = COALESCE(?, movementPattern),
-               instructions = COALESCE(?, instructions)
-               WHERE id = ?;`,
-              [
-                def.name,
-                def.muscle,
-                def.equipment,
-                def.secondaryMuscles || null,
-                def.movementPattern || null,
-                def.instructions || null,
-                def.id,
-              ]
-            );
+          const matched = matchCatalogExercise(def, existingExercises);
+          if (matched) {
+            idRemap.set(def.id, matched.id);
+            if (matched.isCustom) {
+              db.runSync(
+                `UPDATE exercises SET name = ?, category = ?, equipment = ?,
+                 secondaryMuscles = COALESCE(?, secondaryMuscles),
+                 movementPattern = COALESCE(?, movementPattern),
+                 instructions = COALESCE(?, instructions)
+                 WHERE id = ?;`,
+                [
+                  def.name,
+                  def.muscle,
+                  def.equipment,
+                  def.secondaryMuscles || null,
+                  def.movementPattern || null,
+                  def.instructions || null,
+                  matched.id,
+                ]
+              );
+            }
           } else {
+            idRemap.set(def.id, def.id);
             db.runSync(
               `INSERT INTO exercises (id, name, category, secondaryMuscles, movementPattern, equipment, instructions, isCustom, createdAt)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
@@ -249,6 +291,17 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
                 now,
               ]
             );
+            existingExercises.push({
+              id: def.id,
+              name: def.name,
+              category: def.muscle,
+              equipment: def.equipment,
+              secondaryMuscles: def.secondaryMuscles,
+              movementPattern: def.movementPattern,
+              instructions: def.instructions,
+              isCustom: true,
+              createdAt: now,
+            });
           }
         }
 
@@ -284,10 +337,22 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
             ]
           );
 
+          const prevRestRows = db.getAllSync<{ exerciseId: string; restSeconds: number }>(
+            `SELECT exerciseId, restSeconds FROM routine_exercises WHERE routineId = ?;`,
+            [day.id]
+          );
+          const prevRestByExId = new Map<string, number>();
+          for (const row of prevRestRows) {
+            if (row.restSeconds && row.restSeconds > 0) {
+              prevRestByExId.set(row.exerciseId, row.restSeconds);
+            }
+          }
+
           db.runSync(`DELETE FROM routine_exercises WHERE routineId = ?;`, [day.id]);
 
           day.exercises.forEach((exRef, exIdx) => {
             const reId = `re_${day.id}_${exIdx}`;
+            const resolvedExerciseId = idRemap.get(exRef.exerciseId) || exRef.exerciseId;
             const workingSpecs = exRef.sets.filter((s) => s.type !== 'W');
             const effectiveSpecs = workingSpecs.length > 0 ? workingSpecs : exRef.sets;
             const expandedSets = effectiveSpecs.map((s, sIdx) => ({
@@ -300,8 +365,12 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
             }));
 
             const minWorkingReps = getMinWorkingReps(expandedSets);
+            const explicitOrSavedRest =
+              typeof exRef.restSeconds === 'number' && exRef.restSeconds > 0
+                ? exRef.restSeconds
+                : prevRestByExId.get(resolvedExerciseId) ?? prevRestByExId.get(exRef.exerciseId);
             const restSeconds = resolveRestSeconds({
-              explicitRestSeconds: exRef.restSeconds,
+              explicitRestSeconds: explicitOrSavedRest,
               workingSetsMinReps: minWorkingReps,
               restRules,
             });
@@ -312,7 +381,7 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
               [
                 reId,
                 day.id,
-                exRef.exerciseId,
+                resolvedExerciseId,
                 exIdx,
                 Math.max(1, expandedSets.length),
                 Math.min(...expandedSets.map((s) => s.repsMin)),

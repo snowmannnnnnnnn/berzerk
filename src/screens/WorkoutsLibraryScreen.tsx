@@ -12,7 +12,7 @@ import {
   ChevronRight,
   X,
 } from 'lucide-react-native';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
@@ -288,30 +288,31 @@ const createStyles = (Colors: ThemeColors) =>
   tabBar: {
     flexDirection: 'row',
     paddingHorizontal: 20,
+    marginTop: 12,
     marginBottom: 14,
-    gap: 8,
+    gap: 6,
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: Colors.cardElevated,
+    paddingVertical: 9,
+    borderRadius: 4,
+    backgroundColor: Colors.card,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: Colors.cardBorder,
   },
   tabBtnActive: {
-    backgroundColor: Colors.primarySoft,
-    borderColor: Colors.primary,
+    backgroundColor: Colors.buttonBg,
+    borderColor: Colors.buttonBg,
   },
   tabText: {
-    fontSize: 12,
-    fontWeight: '800',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
     color: Colors.textSecondary,
-    letterSpacing: 0.5,
+    letterSpacing: 1.0,
   },
   tabTextActive: {
-    color: Colors.primary,
+    color: Colors.buttonText,
   },
   listWrapper: {
     flex: 1,

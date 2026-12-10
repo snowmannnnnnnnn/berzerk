@@ -24,7 +24,7 @@ import {
   CalendarClock,
   X,
 } from 'lucide-react-native';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Header } from '../components/Header';
 import { Card } from '../components/Card';
@@ -523,7 +523,7 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
       gap: 5,
       paddingVertical: 7,
       paddingHorizontal: 11,
-      borderRadius: 12,
+      borderRadius: 4,
       backgroundColor: Colors.card,
       borderWidth: 1,
       borderColor: Colors.cardBorder,
@@ -533,8 +533,9 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
       backgroundColor: Colors.primarySoft,
     },
     shiftHeaderText: {
-      fontSize: 12,
-      fontWeight: '800',
+      fontFamily: FontFamily.monoBold,
+      fontSize: 11,
+      letterSpacing: 0.7,
       color: Colors.textSecondary,
     },
   contentScroll: {
@@ -555,55 +556,59 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     padding: 6,
   },
   monthTitle: {
-    fontSize: 18,
-    fontWeight: '900',
+    fontFamily: FontFamily.displayExtraBold,
+    fontSize: 17,
+    letterSpacing: 0.9,
+    textTransform: 'uppercase',
     color: Colors.text,
   },
   daysHeaderRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 5,
   },
   dayHeaderLabel: {
     flex: 1,
     textAlign: 'center',
-    fontSize: 11,
-    fontWeight: '800',
-    color: Colors.textSecondary,
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.8,
+    color: Colors.textMuted,
   },
   gridRowsContainer: {
-    gap: 6,
+    gap: 5,
   },
   gridRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 5,
   },
   dayCell: {
     flex: 1,
     aspectRatio: 1,
     backgroundColor: Colors.card,
-    borderRadius: 11,
+    borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: Colors.cardBorder,
     gap: 2,
   },
   dayCellOutside: {
-    opacity: 0.28,
+    opacity: 0.25,
   },
   dayCellToday: {
     borderColor: Colors.primary,
     backgroundColor: Colors.primarySoft,
   },
   dayCellSelected: {
-    borderColor: Colors.text,
-    borderWidth: 2,
-    backgroundColor: Colors.primary,
+    borderColor: Colors.buttonBg,
+    borderWidth: 1,
+    backgroundColor: Colors.buttonBg,
   },
   dayNumberText: {
-    fontSize: 13,
-    fontWeight: '800',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 12,
     color: Colors.text,
+    fontVariant: ['tabular-nums'],
   },
   dayNumberOutside: {
     color: Colors.textMuted,

@@ -13,6 +13,7 @@ import { ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getNestedRadius } from '../theme/radius';
 import { GlassSurface } from '../components/GlassSurface';
+import { BerzerkMark } from '../components/BerzerkMark';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { ExercisePRHit } from '../database/repositories/prRepository';
 import { RoutineRepository } from '../database/repositories/routineRepository';
@@ -138,34 +139,35 @@ export const WorkoutSummaryScreen: React.FC = () => {
         ]}
       >
         {/* Celebration Hero Card */}
-        <GlassSurface
-          borderRadius={24}
-          blurIntensity={60}
-          style={styles.heroCard}
-        >
+        <View style={[styles.heroCard, { borderLeftColor: grp.color || Colors.primary }]}>
           <View style={styles.heroTopRow}>
-            <View style={[styles.groupPill, { backgroundColor: grp.color }]}>
-              <Text style={styles.groupPillText}>{summary.workoutName} · Complete</Text>
+            <View style={[styles.groupPill, { backgroundColor: Colors.cardElevated, borderColor: grp.color || Colors.primary }]}>
+              <Text style={[styles.groupPillText, { color: grp.color || Colors.primary }]}>
+                {summary.workoutName.toUpperCase()} · COMPLETE
+              </Text>
             </View>
 
-            {prCount > 0 ? (
-              <View style={styles.prBadgePill}>
-                <Award size={13} color={Colors.gold} />
-                <Text style={styles.prBadgeText}>
-                  {prCount} PR{prCount > 1 ? 's' : ''} Hit
-                </Text>
-              </View>
-            ) : summary.baselineCount > 0 ? (
-              <View style={styles.baselineBadgePill}>
-                <Sparkles size={13} color={Colors.sky} />
-                <Text style={styles.baselineBadgeText}>Baseline Set</Text>
-              </View>
-            ) : (
-              <View style={styles.completeBadgePill}>
-                <Check size={13} color={Colors.success} />
-                <Text style={styles.completeBadgeText}>Complete</Text>
-              </View>
-            )}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {prCount > 0 ? (
+                <View style={styles.prBadgePill}>
+                  <Award size={13} color={Colors.gold} />
+                  <Text style={styles.prBadgeText}>
+                    {prCount} PR{prCount > 1 ? 's' : ''} Hit
+                  </Text>
+                </View>
+              ) : summary.baselineCount > 0 ? (
+                <View style={styles.baselineBadgePill}>
+                  <Sparkles size={13} color={Colors.sky} />
+                  <Text style={styles.baselineBadgeText}>Baseline Set</Text>
+                </View>
+              ) : (
+                <View style={styles.completeBadgePill}>
+                  <Check size={13} color={Colors.success} />
+                  <Text style={styles.completeBadgeText}>Complete</Text>
+                </View>
+              )}
+              <BerzerkMark size={18} />
+            </View>
           </View>
 
           <Text style={styles.heroTitle}>Session Recap</Text>
@@ -191,12 +193,12 @@ export const WorkoutSummaryScreen: React.FC = () => {
               </Text>
               <Text style={styles.heroStatLbl}>TOTAL KG</Text>
             </View>
-            <View style={[styles.heroStatTile, { borderRadius: tileRadius }]}>
+            <View style={styles.heroStatTile}>
               <Text style={styles.heroStatVal}>{summary.totalSets}</Text>
               <Text style={styles.heroStatLbl}>SETS</Text>
             </View>
           </View>
-        </GlassSurface>
+        </View>
 
         {/* Personal Records Section (Session 2+ true PRs) */}
         {prCount > 0 ? (

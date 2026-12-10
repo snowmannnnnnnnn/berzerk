@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, Dimensions } from 'react-native';
 import Svg, { Path, Circle, Line, Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 
 interface DataPoint {
@@ -141,11 +141,8 @@ export const ChartLine: React.FC<ChartLineProps> = ({
           stroke={Colors.cardBorder}
         />
 
-        {/* Shaded Area */}
-        <Path d={areaD} fill="url(#chartGlow)" />
-
-        {/* Main Line */}
-        <Path d={pathD} fill="none" stroke={lineColor} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+        {/* Main Line (sharp angular telemetry) */}
+        <Path d={pathD} fill="none" stroke={lineColor} strokeWidth={2.5} strokeLinejoin="miter" />
 
         {/* Secondary Line (e.g. Rolling Avg) */}
         {secPathD ? (
@@ -153,26 +150,39 @@ export const ChartLine: React.FC<ChartLineProps> = ({
             d={secPathD}
             fill="none"
             stroke={lineSecondary}
-            strokeWidth={2}
-            strokeDasharray="5 5"
-            strokeLinecap="round"
+            strokeWidth={1.75}
+            strokeDasharray="4 4"
           />
         ) : null}
 
-        {/* Data Points */}
+        {/* Data Points (square terminal node) */}
         {data.map((d, idx) => {
           const x = getX(idx);
           const y = getY(d.value);
           const isLast = idx === data.length - 1;
+          if (isLast) {
+            return (
+              <Rect
+                key={idx}
+                x={x - 4.5}
+                y={y - 4.5}
+                width={9}
+                height={9}
+                fill={lineColor}
+                stroke={Colors.background}
+                strokeWidth={1.5}
+              />
+            );
+          }
           return (
             <Circle
               key={idx}
               cx={x}
               cy={y}
-              r={isLast ? 6 : 4}
-              fill={isLast ? lineColor : Colors.cardElevated}
+              r={3}
+              fill={Colors.card}
               stroke={lineColor}
-              strokeWidth={2}
+              strokeWidth={1.75}
             />
           );
         })}
@@ -204,36 +214,41 @@ const createStyles = (Colors: ThemeColors) =>
     marginBottom: 8,
   },
   title: {
-    fontSize: 14,
-    fontWeight: '800',
+    fontFamily: FontFamily.displayBold,
+    fontSize: 13,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
     color: Colors.text,
   },
   diffBadge: {
-    fontSize: 12,
-    fontWeight: '800',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
     paddingVertical: 2,
-    paddingHorizontal: 8,
-    borderRadius: 6,
+    paddingHorizontal: 7,
+    borderRadius: 3,
+    fontVariant: ['tabular-nums'],
   },
   diffPositive: {
-    backgroundColor: 'rgba(48, 209, 88, 0.15)',
+    backgroundColor: Colors.successGlow,
     color: Colors.success,
   },
   diffNegative: {
-    backgroundColor: 'rgba(255, 69, 58, 0.16)',
+    backgroundColor: Colors.primarySoft,
     color: Colors.danger,
   },
   emptyContainer: {
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
     width: '100%',
   },
   emptyText: {
+    fontFamily: FontFamily.monoMedium,
     color: Colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 12,
   },
   axisRow: {
     flexDirection: 'row',
@@ -243,8 +258,9 @@ const createStyles = (Colors: ThemeColors) =>
     marginTop: 4,
   },
   axisLabel: {
-    fontSize: 11,
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 10,
     color: Colors.textMuted,
-    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
 });
