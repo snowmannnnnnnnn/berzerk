@@ -13,6 +13,12 @@ import {
   LiveActivityMode,
 } from './liveActivityTypes';
 
+const ACTIVE_WORKOUT_DEEP_LINK = 'berzerk://active-workout';
+
+// Monotonic sequence guard so endRestLiveActivity() cancels any in-flight async
+// syncWorkoutLiveActivity() and prevents zombie Dynamic Island pills after finishing.
+let liveActivitySeq = 0;
+
 function canUseLiveActivities(): boolean {
   if (Platform.OS !== 'ios') return false;
   if (isRunningInExpoGo()) return false;
@@ -54,6 +60,7 @@ async function resolveLiveActivityTheme(): Promise<{
 }
 
 export async function endRestLiveActivity(): Promise<void> {
+  liveActivitySeq += 1;
   if (!canUseLiveActivities()) return;
 
   try {
@@ -70,10 +77,12 @@ export async function endRestLiveActivity(): Promise<void> {
 export async function syncWorkoutLiveActivity(
   input: Omit<BerzerkRestActivityProps, 'accentHex'> & { accentHex?: string }
 ): Promise<void> {
+  const mySeq = ++liveActivitySeq;
   if (!canUseLiveActivities()) return;
 
   try {
     const mode = await getLiveActivityMode();
+    if (mySeq !== liveActivitySeq) return;
     if (mode === 'off') {
       await endRestLiveActivity();
       return;
@@ -84,6 +93,7 @@ export async function syncWorkoutLiveActivity(
     }
 
     const theme = await resolveLiveActivityTheme();
+    if (mySeq !== liveActivitySeq) return;
     const accentHex = input.accentHex || theme.accentHex;
     const cleanProps: BerzerkRestActivityProps = {
       workoutName: String(input.workoutName || 'BERZERK'),
@@ -100,12 +110,16 @@ export async function syncWorkoutLiveActivity(
       secondaryHex: input.secondaryHex || theme.secondaryHex,
     };
 
-    const staleDate = cleanProps.isResting && cleanProps.restEndsAtMs > Date.now()
-      ? new Date(cleanProps.restEndsAtMs + 60 * 1000)
-      : new Date(Date.now() + 4 * 60 * 60 * 1000);
+    // Set staleDate to exact restEndsAtMs when resting so iOS flips environment.isStale
+    // right at 0:00 (showing READY // NEXT SET instead of a stuck timer while backgrounded).
+    const staleDate =
+      cleanProps.isResting && cleanProps.restEndsAtMs > Date.now()
+        ? new Date(cleanProps.restEndsAtMs)
+        : new Date(Date.now() + 2.5 * 60 * 60 * 1000);
 
     const { BerzerkRestLiveActivity } = require('./BerzerkRestLiveActivity') as typeof import('./BerzerkRestLiveActivity');
     const instances = BerzerkRestLiveActivity.getInstances();
+    if (mySeq !== liveActivitySeq) return;
 
     if (instances.length > 0) {
       await instances[0].update(cleanProps, staleDate);
@@ -114,7 +128,7 @@ export async function syncWorkoutLiveActivity(
         await instances[i].end('immediate');
       }
     } else {
-      BerzerkRestLiveActivity.start(cleanProps, 'berzerk://home', staleDate);
+      BerzerkRestLiveActivity.start(cleanProps, ACTIVE_WORKOUT_DEEP_LINK, staleDate);
     }
   } catch {
     // Never interrupt workout logging if ActivityKit rejects (e.g., disabled in iOS Settings).

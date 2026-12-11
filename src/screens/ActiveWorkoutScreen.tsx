@@ -36,6 +36,7 @@ import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
 import { GlassSurface, GlassGroup } from '../components/GlassSurface';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
+import { ElapsedClockText } from '../components/LiveClockText';
 import { KeyboardDoneBar, useKeyboardHeight } from '../components/KeyboardDoneBar';
 import { RestBar } from '../components/RestBar';
 import { RestTimerModal } from '../components/RestTimerModal';
@@ -109,6 +110,81 @@ interface PendingSetUndo {
 
 const PICKER_PAGE_SIZE = 40;
 
+const generateSessionLogId = (startedAtMs: number): string =>
+  `wlog_${startedAtMs}_${Math.random().toString(36).slice(2, 7)}`;
+
+interface TopRestButtonProps {
+  restEndsAt: number | null;
+  iconColor: string;
+  onPress: () => void;
+  btnStyle: any;
+  liveStyle: any;
+  textStyle: any;
+}
+
+const TopRestButton: React.FC<TopRestButtonProps> = React.memo(
+  ({ restEndsAt, iconColor, onPress, btnStyle, liveStyle, textStyle }) => {
+    const computeRem = (endsAt: number | null) =>
+      endsAt === null ? null : Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+    const [remaining, setRemaining] = useState<number | null>(() => computeRem(restEndsAt));
+
+    useEffect(() => {
+      setRemaining(computeRem(restEndsAt));
+      if (restEndsAt === null) return;
+
+      let intervalId: ReturnType<typeof setInterval> | null = null;
+      const tick = () => {
+        const next = computeRem(restEndsAt);
+        setRemaining(next);
+        if (next === 0 && intervalId) {
+          clearInterval(intervalId);
+          intervalId = null;
+        }
+      };
+
+      const startIfActive = () => {
+        if (intervalId) {
+          clearInterval(intervalId);
+          intervalId = null;
+        }
+        if (AppState.currentState !== 'active') return;
+        const cur = computeRem(restEndsAt);
+        setRemaining(cur);
+        if (cur !== null && cur > 0) {
+          intervalId = setInterval(tick, 1000);
+        }
+      };
+
+      startIfActive();
+      const sub = AppState.addEventListener('change', (state) => {
+        if (state === 'active') {
+          startIfActive();
+        } else if (intervalId) {
+          clearInterval(intervalId);
+          intervalId = null;
+        }
+      });
+
+      return () => {
+        sub.remove();
+        if (intervalId) clearInterval(intervalId);
+      };
+    }, [restEndsAt]);
+
+    const isLive = remaining !== null && remaining > 0;
+    return (
+      <TouchableOpacity
+        onPress={onPress}
+        activeOpacity={0.8}
+        style={[btnStyle, isLive && liveStyle]}
+      >
+        <Timer size={17} color={iconColor} />
+        {isLive ? <Text style={textStyle}>{formatCountdown(remaining)}</Text> : null}
+      </TouchableOpacity>
+    );
+  }
+);
+
 export const ActiveWorkoutScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
@@ -132,14 +208,16 @@ export const ActiveWorkoutScreen: React.FC = () => {
   const [hasSessionEdits, setHasSessionEdits] = useState(false);
   const [pastedExerciseIndex, setPastedExerciseIndex] = useState<number | null>(null);
 
-  // Wall-clock heartbeat & Shared Rest Countdown (only starts on manual tap)
+  // Wall-clock Rest Countdown (only starts on manual tap; live display ticks are isolated in leaf components)
   const [activeRest, setActiveRest] = useState<ActiveRestState | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const vibratedForEndsAtRef = useRef<number | null>(null);
   const [restModalVisible, setRestModalVisible] = useState(false);
 
-  // Draft lifecycle & confirmation modals
+  // Draft & save idempotency lifecycle
+  const sessionLogIdRef = useRef<string>(generateSessionLogId(Date.now()));
   const draftHydratedRef = useRef(false);
+  const finishingRef = useRef(false);
+  const [isFinishing, setIsFinishing] = useState(false);
   const finishedOrDiscardedRef = useRef(false);
   const [leaveModalVisible, setLeaveModalVisible] = useState(false);
   const [draftConflict, setDraftConflict] = useState<ActiveWorkoutDraft | null>(null);
@@ -168,6 +246,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
   const latestDraftRef = useRef<ActiveWorkoutDraft | null>(null);
   latestDraftRef.current = {
     version: 1,
+    sessionLogId: sessionLogIdRef.current,
     startedAtMs,
     startTimeIso: startTime,
     routineId: activeRoutineId,
@@ -242,30 +321,69 @@ export const ActiveWorkoutScreen: React.FC = () => {
     [activeExercises, workoutName, startedAtMs]
   );
 
-  // Wall-clock heartbeat: 500ms only when rest timer is running, 1000ms otherwise
+  // One-shot foreground rest-end alarm (zero polling/re-renders on ActiveWorkoutScreen)
   useEffect(() => {
-    const intervalMs = activeRest ? 500 : 1000;
-    const id = setInterval(() => {
-      const current = Date.now();
-      setNowMs(current);
-      if (activeRest && current >= activeRest.endsAt && vibratedForEndsAtRef.current !== activeRest.endsAt) {
-        vibratedForEndsAtRef.current = activeRest.endsAt;
-        cancelRestEndNotification().catch(() => {});
-        pushLiveActivity(null);
-        if (Platform.OS !== 'web') {
-          Vibration.vibrate([0, 450, 180, 450]);
-        }
+    if (!activeRest) return;
+
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    const handleRestExpired = () => {
+      if (vibratedForEndsAtRef.current === activeRest.endsAt) return;
+      vibratedForEndsAtRef.current = activeRest.endsAt;
+      cancelRestEndNotification().catch(() => {});
+      pushLiveActivity(null);
+      if (AppState.currentState === 'active' && Platform.OS !== 'web') {
+        Vibration.vibrate([0, 450, 180, 450]);
       }
-    }, intervalMs);
-    return () => clearInterval(id);
+    };
+
+    const armIfForeground = () => {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      if (AppState.currentState !== 'active') return;
+      const msLeft = activeRest.endsAt - Date.now();
+      if (msLeft <= 0) {
+        handleRestExpired();
+      } else {
+        timeoutId = setTimeout(handleRestExpired, msLeft + 50);
+      }
+    };
+
+    armIfForeground();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        armIfForeground();
+      } else if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+    });
+
+    return () => {
+      sub.remove();
+      if (timeoutId) clearTimeout(timeoutId);
+    };
   }, [activeRest, pushLiveActivity]);
 
-  // Foreground sync + background draft flush via AppState
+  // Foreground/Background lifecycle:
+  // - Background: flush workout draft & schedule OS rest alert ONLY if a rest timer is actively counting down
+  // - Foreground: cancel any pending OS rest alert (avoiding frequent-notification battery churn)
+  //   and sync Live Activity if rest expired while suspended
+  const activeRestRef = useRef<ActiveRestState | null>(null);
+  activeRestRef.current = activeRest;
+  const pushLiveActivityRef = useRef(pushLiveActivity);
+  pushLiveActivityRef.current = pushLiveActivity;
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
-        const current = Date.now();
-        setNowMs(current);
+        cancelRestEndNotification().catch(() => {});
+        const curRest = activeRestRef.current;
+        if (curRest && Date.now() >= curRest.endsAt) {
+          pushLiveActivityRef.current(null);
+        }
       } else if (
         (nextState === 'background' || nextState === 'inactive') &&
         draftHydratedRef.current &&
@@ -276,6 +394,13 @@ export const ActiveWorkoutScreen: React.FC = () => {
           ...latestDraftRef.current,
           updatedAt: Date.now(),
         });
+        const curRest = activeRestRef.current;
+        if (curRest && curRest.endsAt > Date.now() + 2000) {
+          const exName = latestDraftRef.current.activeExercises[curRest.exIndex]?.exercise.name;
+          scheduleRestEndNotification(curRest.endsAt, exName).catch(() => {});
+        } else {
+          cancelRestEndNotification().catch(() => {});
+        }
       }
     });
     return () => sub.remove();
@@ -326,6 +451,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
   }, [exSearch]);
 
   const hydrateFromDraft = (draft: ActiveWorkoutDraft) => {
+    sessionLogIdRef.current = draft.sessionLogId || generateSessionLogId(draft.startedAtMs);
     setActiveRoutineId(draft.routineId);
     setActiveWorkoutLogId(draft.workoutLogId);
     setWorkoutName(draft.workoutName);
@@ -337,7 +463,6 @@ export const ActiveWorkoutScreen: React.FC = () => {
     const validRest =
       draft.activeRest && draft.activeRest.endsAt > Date.now() ? draft.activeRest : null;
     setActiveRest(validRest);
-    setNowMs(Date.now());
     draftHydratedRef.current = true;
     pushLiveActivity(validRest, {
       workoutName: draft.workoutName,
@@ -353,11 +478,11 @@ export const ActiveWorkoutScreen: React.FC = () => {
     deload: DeloadWindow | null
   ) => {
     const now = Date.now();
+    sessionLogIdRef.current = generateSessionLogId(now);
     setActiveRoutineId(targetRoutineId);
     setActiveWorkoutLogId(targetLogId);
     setStartedAtMs(now);
     setStartTime(new Date(now).toISOString());
-    setNowMs(now);
     setActiveRest(null);
     setHasSessionEdits(false);
     clearPendingUndo();
@@ -562,6 +687,11 @@ export const ActiveWorkoutScreen: React.FC = () => {
         ...latestDraftRef.current,
         updatedAt: Date.now(),
       });
+      const curRest = activeRestRef.current;
+      if (curRest && curRest.endsAt > Date.now() + 2000) {
+        const exName = latestDraftRef.current.activeExercises[curRest.exIndex]?.exercise.name;
+        scheduleRestEndNotification(curRest.endsAt, exName).catch(() => {});
+      }
     }
     navigation.goBack();
   };
@@ -576,7 +706,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
     navigation.goBack();
   };
 
-  // Shared rest timer helpers
+  // Shared rest timer helpers (OS notifications are scheduled only when app backgrounds)
   const startRest = (exIndex: number, secondsOverride?: number) => {
     const duration = secondsOverride ?? activeExercises[exIndex]?.restSeconds ?? 90;
     const now = Date.now();
@@ -587,9 +717,12 @@ export const ActiveWorkoutScreen: React.FC = () => {
       total: duration,
     };
     vibratedForEndsAtRef.current = null;
-    setNowMs(now);
     setActiveRest(nextRest);
-    scheduleRestEndNotification(endsAt, activeExercises[exIndex]?.exercise.name).catch(() => {});
+    if (AppState.currentState !== 'active') {
+      scheduleRestEndNotification(endsAt, activeExercises[exIndex]?.exercise.name).catch(() => {});
+    } else {
+      cancelRestEndNotification().catch(() => {});
+    }
     pushLiveActivity(nextRest);
   };
 
@@ -605,12 +738,15 @@ export const ActiveWorkoutScreen: React.FC = () => {
       total: Math.max(activeRest.total, nextRem),
     };
     vibratedForEndsAtRef.current = null;
-    setNowMs(now);
     setActiveRest(nextRest);
-    scheduleRestEndNotification(
-      nextEndsAt,
-      activeExercises[activeRest.exIndex]?.exercise.name
-    ).catch(() => {});
+    if (AppState.currentState !== 'active') {
+      scheduleRestEndNotification(
+        nextEndsAt,
+        activeExercises[activeRest.exIndex]?.exercise.name
+      ).catch(() => {});
+    } else {
+      cancelRestEndNotification().catch(() => {});
+    }
     pushLiveActivity(nextRest);
   };
 
@@ -620,15 +756,6 @@ export const ActiveWorkoutScreen: React.FC = () => {
     cancelRestEndNotification().catch(() => {});
     pushLiveActivity(null);
   };
-
-  const getRemainingForExercise = (exIndex: number): number | null => {
-    if (!activeRest || activeRest.exIndex !== exIndex) return null;
-    return Math.max(0, Math.ceil((activeRest.endsAt - nowMs) / 1000));
-  };
-
-  const globalRemaining: number | null = activeRest
-    ? Math.max(0, Math.ceil((activeRest.endsAt - nowMs) / 1000))
-    : null;
 
   const handleChangeRestDuration = async (exIndex: number, newSeconds: number) => {
     const clean = Math.max(15, Math.round(newSeconds));
@@ -803,13 +930,18 @@ export const ActiveWorkoutScreen: React.FC = () => {
   };
 
   const handleFinishWorkout = async () => {
+    // Synchronous re-entrancy lock prevents double-taps from logging duplicate workouts
+    if (finishingRef.current || finishedOrDiscardedRef.current) return;
+    finishingRef.current = true;
+    setIsFinishing(true);
     setErrorBanner(null);
     clearPendingUndo();
     Keyboard.dismiss();
 
-    const prevRoutineLog = activeRoutineId
-      ? await WorkoutLogRepository.getLastLogForRoutine(activeRoutineId)
-      : null;
+    try {
+      const prevRoutineLog = activeRoutineId
+        ? await WorkoutLogRepository.getLastLogForRoutine(activeRoutineId)
+        : null;
 
     const prevExStats = new Map<string, { volume: number; best1RM: number }>();
     if (prevRoutineLog?.sets) {
@@ -941,6 +1073,8 @@ export const ActiveWorkoutScreen: React.FC = () => {
     }
 
     if (loggedSets.length === 0) {
+      finishingRef.current = false;
+      setIsFinishing(false);
       setErrorBanner('Enter reps above 0 on at least one working set (e.g. 6 reps) before finishing.');
       return;
     }
@@ -951,6 +1085,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
     finishedOrDiscardedRef.current = true;
 
     await WorkoutLogRepository.save({
+      id: sessionLogIdRef.current,
       routineId: activeRoutineId,
       name: workoutName,
       startTime,
@@ -968,8 +1103,9 @@ export const ActiveWorkoutScreen: React.FC = () => {
       await CycleRepository.advanceIfNextUp(activeRoutineId);
     }
     await clearActiveWorkoutDraft();
-    stopRest();
-    endRestLiveActivity().catch(() => {});
+    setActiveRest(null);
+    await cancelRestEndNotification();
+    await endRestLiveActivity();
     syncBerzerkWidgets().catch(() => {});
 
     // Silent rolling local auto-snapshot (last 7 workouts) — non-blocking
@@ -1022,6 +1158,12 @@ export const ActiveWorkoutScreen: React.FC = () => {
       hasSessionEdits,
       editedExercises,
     });
+    } catch (err: any) {
+      finishingRef.current = false;
+      finishedOrDiscardedRef.current = false;
+      setIsFinishing(false);
+      setErrorBanner(err?.message || 'Could not save workout. Please try again.');
+    }
   };
 
   const buildExerciseSubtitle = (exItem: ActiveExerciseItem) => {
@@ -1044,8 +1186,6 @@ export const ActiveWorkoutScreen: React.FC = () => {
     () => allFilteredAddExercises.slice(0, pickerLimit),
     [allFilteredAddExercises, pickerLimit]
   );
-
-  const elapsedSeconds = Math.max(0, Math.floor((nowMs - startedAtMs) / 1000));
 
   const liveSessionVolume = useMemo(() => {
     let total = 0;
@@ -1087,7 +1227,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
               {activeDeload ? <Badge label="DELOAD" variant="warning" size="sm" /> : null}
             </View>
             <View style={styles.topMetaRow}>
-              <Text style={styles.elapsedTimerText}>{formatElapsedTime(elapsedSeconds)}</Text>
+              <ElapsedClockText startedAtMs={startedAtMs} style={styles.elapsedTimerText} />
               <View style={styles.liveVolPill}>
                 <Text style={styles.liveVolText}>VOL {formatVolume(liveSessionVolume)}</Text>
               </View>
@@ -1103,20 +1243,22 @@ export const ActiveWorkoutScreen: React.FC = () => {
           >
             <Disc size={17} color={Colors.text} />
           </TouchableOpacity>
-          <TouchableOpacity
+          <TopRestButton
+            restEndsAt={activeRest ? activeRest.endsAt : null}
+            iconColor={Colors.primary}
             onPress={() => setRestModalVisible(true)}
-            activeOpacity={0.8}
-            style={[
-              styles.quickToolBtn,
-              globalRemaining !== null && globalRemaining > 0 && styles.timerBtnLive,
-            ]}
-          >
-            <Timer size={17} color={Colors.primary} />
-            {globalRemaining !== null && globalRemaining > 0 ? (
-              <Text style={styles.topRestCountdown}>{formatCountdown(globalRemaining)}</Text>
-            ) : null}
-          </TouchableOpacity>
-          <Button title="FINISH" size="sm" variant="primary" onPress={handleFinishWorkout} />
+            btnStyle={styles.quickToolBtn}
+            liveStyle={styles.timerBtnLive}
+            textStyle={styles.topRestCountdown}
+          />
+          <Button
+            title="FINISH"
+            size="sm"
+            variant="primary"
+            loading={isFinishing}
+            disabled={isFinishing}
+            onPress={handleFinishWorkout}
+          />
         </View>
       </View>
 
@@ -1233,7 +1375,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
               {/* Trainerize-style Per-Exercise Rest Bar */}
               <RestBar
                 restSeconds={exItem.restSeconds}
-                remaining={getRemainingForExercise(exIdx)}
+                restEndsAt={activeRest?.exIndex === exIdx ? activeRest.endsAt : null}
                 total={activeRest?.exIndex === exIdx ? activeRest.total : exItem.restSeconds}
                 onStart={() => startRest(exIdx)}
                 onAdjust={adjustRest}
@@ -1324,7 +1466,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
       <RestTimerModal
         visible={restModalVisible}
         onClose={() => setRestModalVisible(false)}
-        remaining={globalRemaining}
+        restEndsAt={activeRest ? activeRest.endsAt : null}
         total={activeRest?.total || modalExercise?.restSeconds || 90}
         exerciseName={modalExercise?.exercise.name}
         defaultSeconds={modalExercise?.restSeconds || 90}
@@ -1520,7 +1662,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
               (⏱{' '}
               {draftConflict
                 ? formatElapsedTime(
-                    Math.max(0, Math.floor((nowMs - draftConflict.startedAtMs) / 1000))
+                    Math.max(0, Math.floor((Date.now() - draftConflict.startedAtMs) / 1000))
                   )
                 : '0:00'}
               ). Resume it or replace it with this workout?

@@ -108,21 +108,23 @@ export const WorkoutLogRepository = {
     };
 
     if (Platform.OS === 'web') {
-      const allLogs = await WorkoutLogRepository.getAll();
+      const allLogs = (await WorkoutLogRepository.getAll()).filter((l) => l.id !== id);
       const allSetsJson = await AsyncStorage.getItem(WEB_STORAGE_KEYS.SET_LOGS);
-      let allSets: SetLog[] = allSetsJson ? JSON.parse(allSetsJson) : [];
+      const existingSets: SetLog[] = allSetsJson ? JSON.parse(allSetsJson) : [];
+      const filteredSets = existingSets.filter((s) => s.workoutLogId !== id);
 
       allLogs.unshift(populatedWorkout);
-      allSets = [...populatedSets, ...allSets];
+      const nextSets = [...populatedSets, ...filteredSets];
 
       await AsyncStorage.setItem(WEB_STORAGE_KEYS.WORKOUT_LOGS, JSON.stringify(allLogs));
-      await AsyncStorage.setItem(WEB_STORAGE_KEYS.SET_LOGS, JSON.stringify(allSets));
+      await AsyncStorage.setItem(WEB_STORAGE_KEYS.SET_LOGS, JSON.stringify(nextSets));
       return populatedWorkout;
     }
 
     const db = getDB();
     if (db) {
       db.withTransactionSync(() => {
+        db.runSync(`DELETE FROM set_logs WHERE workoutLogId = ?;`, [id]);
         db.runSync(
           `INSERT OR REPLACE INTO workout_logs (id, routineId, name, startTime, endTime, durationMinutes, totalVolume, totalSets, prCount, notes, rating)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,

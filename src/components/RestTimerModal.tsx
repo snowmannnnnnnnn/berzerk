@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { AppState, View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
 import { Timer, X, Plus, Minus, Play, Square } from 'lucide-react-native';
 import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
@@ -8,7 +8,7 @@ import { formatCountdown, formatRestShort } from '../utils/restRules';
 interface RestTimerModalProps {
   visible: boolean;
   onClose: () => void;
-  remaining: number | null;
+  restEndsAt: number | null;
   total: number;
   exerciseName?: string;
   defaultSeconds: number;
@@ -19,10 +19,15 @@ interface RestTimerModalProps {
 
 const SEGMENTS = 20;
 
-export const RestTimerModal: React.FC<RestTimerModalProps> = ({
+function computeRemaining(endsAt: number | null): number | null {
+  if (endsAt === null) return null;
+  return Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+}
+
+export const RestTimerModal: React.FC<RestTimerModalProps> = React.memo(({
   visible,
   onClose,
-  remaining,
+  restEndsAt,
   total,
   exerciseName,
   defaultSeconds,
@@ -32,6 +37,52 @@ export const RestTimerModal: React.FC<RestTimerModalProps> = ({
 }) => {
   const { colors: Colors, paletteId } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const [remaining, setRemaining] = useState<number | null>(() => computeRemaining(restEndsAt));
+
+  // Only tick while modal is actually visible and app is foregrounded
+  useEffect(() => {
+    setRemaining(computeRemaining(restEndsAt));
+    if (!visible || restEndsAt === null) return;
+
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    const tick = () => {
+      const next = computeRemaining(restEndsAt);
+      setRemaining(next);
+      if (next === 0 && intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
+    const startIfActive = () => {
+      if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+      if (AppState.currentState !== 'active') return;
+      const current = computeRemaining(restEndsAt);
+      setRemaining(current);
+      if (current !== null && current > 0) {
+        intervalId = setInterval(tick, 1000);
+      }
+    };
+
+    startIfActive();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        startIfActive();
+      } else if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    });
+
+    return () => {
+      sub.remove();
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [visible, restEndsAt]);
   const isRunning = remaining !== null && remaining > 0;
   const isDone = remaining === 0;
   const displaySec = remaining !== null ? remaining : defaultSeconds;
@@ -157,7 +208,7 @@ export const RestTimerModal: React.FC<RestTimerModalProps> = ({
       </View>
     </Modal>
   );
-};
+});
 
 const createStyles = (Colors: ThemeColors) =>
   StyleSheet.create({

@@ -41,6 +41,7 @@ import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
 import { GlassSurface, GlassGroup } from '../components/GlassSurface';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
+import { ElapsedClockText } from '../components/LiveClockText';
 import { BerzerkMark } from '../components/BerzerkMark';
 import { DailyReminderModal } from '../components/DailyReminderModal';
 import { CycleRepository, NextUpResult } from '../database/repositories/cycleRepository';
@@ -117,7 +118,6 @@ export const HomeScreen: React.FC = () => {
   const [deleteLogTarget, setDeleteLogTarget] = useState<WorkoutLog | null>(null);
   const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraft | null>(null);
   const [discardDraftVisible, setDiscardDraftVisible] = useState(false);
-  const [draftNowMs, setDraftNowMs] = useState(Date.now());
   const [weekTrackWidth, setWeekTrackWidth] = useState(0);
   const weekSliderX = useRef(new Animated.Value(0)).current;
   const hasInitializedSlider = useRef(false);
@@ -144,12 +144,8 @@ export const HomeScreen: React.FC = () => {
     }).start();
   }, [selectedDayIdx, weekSlotWidth, weekSliderX]);
 
-  useEffect(() => {
-    if (!activeDraft) return;
-    setDraftNowMs(Date.now());
-    const id = setInterval(() => setDraftNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [activeDraft]);
+  // Elapsed time on activeDraft banner is isolated inside ElapsedClockText so HomeScreen
+  // never re-renders at 1Hz while a workout draft is running in the background.
 
   const loadData = useCallback(async (offset = weekOffsetRef.current, effectiveToday = todayRef.current) => {
     const targetWeek = getWeekDates(addDays(effectiveToday, offset * 7));
@@ -575,9 +571,7 @@ export const HomeScreen: React.FC = () => {
               <Text style={styles.resumeTitle} numberOfLines={1}>
                 {activeDraft.workoutName}
               </Text>
-              <Text style={styles.resumeElapsed}>
-                {formatElapsedTime(Math.max(0, Math.floor((draftNowMs - activeDraft.startedAtMs) / 1000)))}
-              </Text>
+              <ElapsedClockText startedAtMs={activeDraft.startedAtMs} style={styles.resumeElapsed} />
             </View>
             <View style={styles.resumeActions}>
               <Button

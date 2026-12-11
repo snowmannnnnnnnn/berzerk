@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal, Platform } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { AppState, View, Text, StyleSheet, TouchableOpacity, Modal, Platform } from 'react-native';
 import { Play, Timer, Minus, Plus, X, CheckCircle2, ChevronDown } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { FontFamily, ThemeColors } from '../theme/colors';
@@ -8,7 +8,7 @@ import { formatCountdown, formatRestShort } from '../utils/restRules';
 
 interface RestBarProps {
   restSeconds: number;
-  remaining: number | null;
+  restEndsAt: number | null;
   total: number;
   onStart: () => void;
   onAdjust: (delta: number) => void;
@@ -19,9 +19,14 @@ interface RestBarProps {
 const DURATION_PRESETS = [30, 45, 60, 90, 120, 150, 180, 240, 300];
 const SEGMENTS = 20;
 
-export const RestBar: React.FC<RestBarProps> = ({
+function computeRemaining(endsAt: number | null): number | null {
+  if (endsAt === null) return null;
+  return Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+}
+
+export const RestBar: React.FC<RestBarProps> = React.memo(({
   restSeconds,
-  remaining,
+  restEndsAt,
   total,
   onStart,
   onAdjust,
@@ -31,6 +36,52 @@ export const RestBar: React.FC<RestBarProps> = ({
   const { colors: Colors, paletteId } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [pickerVisible, setPickerVisible] = useState(false);
+  const [remaining, setRemaining] = useState<number | null>(() => computeRemaining(restEndsAt));
+
+  // Isolated 1Hz countdown ticker: only runs for this single active RestBar while app is foregrounded
+  useEffect(() => {
+    setRemaining(computeRemaining(restEndsAt));
+    if (restEndsAt === null) return;
+
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+
+    const tick = () => {
+      const next = computeRemaining(restEndsAt);
+      setRemaining(next);
+      if (next === 0 && intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
+    const startIfActive = () => {
+      if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+      if (AppState.currentState !== 'active') return;
+      const current = computeRemaining(restEndsAt);
+      setRemaining(current);
+      if (current !== null && current > 0) {
+        intervalId = setInterval(tick, 1000);
+      }
+    };
+
+    startIfActive();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        startIfActive();
+      } else if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    });
+
+    return () => {
+      sub.remove();
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [restEndsAt]);
 
   const isRunning = remaining !== null && remaining > 0;
   const isDone = remaining === 0;
@@ -209,7 +260,7 @@ export const RestBar: React.FC<RestBarProps> = ({
       </Modal>
     </>
   );
-};
+});
 
 const createStyles = (Colors: ThemeColors) =>
   StyleSheet.create({

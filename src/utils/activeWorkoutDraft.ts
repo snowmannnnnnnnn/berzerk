@@ -34,6 +34,7 @@ export interface DraftRestState {
 
 export interface ActiveWorkoutDraft {
   version: 1;
+  sessionLogId?: string;
   startedAtMs: number;
   startTimeIso: string;
   routineId?: string;

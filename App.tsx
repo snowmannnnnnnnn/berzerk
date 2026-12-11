@@ -6,6 +6,7 @@ import {
   StatusBar,
   ActivityIndicator,
   Linking,
+  Platform,
   TouchableOpacity,
 } from 'react-native';
 import {
@@ -43,7 +44,9 @@ import { Colors, ThemeColors } from './src/theme/colors';
 import { FontFamily } from './src/theme/typography';
 import { ThemeProvider, useTheme, useThemedStyles } from './src/theme/ThemeContext';
 import { initializeDatabase } from './src/database/db';
+import { loadActiveWorkoutDraft } from './src/utils/activeWorkoutDraft';
 import { syncDailyWorkoutNotification } from './src/utils/notifications';
+import { endRestLiveActivity } from './src/widgets/liveActivityManager';
 import { syncBerzerkWidgets } from './src/widgets/syncWidgets';
 import { PillTabBar } from './src/components/PillTabBar';
 import { BerzerkMark } from './src/components/BerzerkMark';
@@ -174,6 +177,11 @@ function AppRoot() {
     const setup = async () => {
       try {
         await initializeDatabase();
+        // Clean up any orphaned Dynamic Island / Live Activity left over if no workout draft is active
+        const existingDraft = await loadActiveWorkoutDraft();
+        if (!existingDraft) {
+          endRestLiveActivity().catch(() => {});
+        }
         syncDailyWorkoutNotification().catch(() => {});
         widgetTimer = setTimeout(() => {
           syncBerzerkWidgets().catch(() => {});
@@ -198,7 +206,24 @@ function AppRoot() {
       .replace(/^\/+/, '')
       .toLowerCase();
 
-    // Fixed allowlist: all widget deep links (including legacy start-next) land cleanly on Home.
+    // Dynamic Island / Lock Screen Live Activity & rest-timer notification taps:
+    // keep focus on ActiveWorkout (or resume the active draft) instead of bouncing to Home.
+    if (route === 'active-workout') {
+      const currentRoute = navigationRef.getCurrentRoute()?.name;
+      if (currentRoute === 'ActiveWorkout') {
+        return;
+      }
+      const draft = await loadActiveWorkoutDraft();
+      if (draft) {
+        navigationRef.navigate('ActiveWorkout', { resumeDraft: true });
+      } else {
+        endRestLiveActivity().catch(() => {});
+        navigationRef.navigate('MainTabs', { screen: 'Home' });
+      }
+      return;
+    }
+
+    // Fixed allowlist: Home Screen widgets land cleanly on Home.
     if (route === 'home' || route === 'start-next' || route === '') {
       navigationRef.navigate('MainTabs', { screen: 'Home' });
     }
@@ -209,7 +234,26 @@ function AppRoot() {
     const subscription = Linking.addEventListener('url', ({ url }) => {
       handleDeepLink(url);
     });
-    return () => subscription.remove();
+
+    let notifSub: { remove: () => void } | null = null;
+    if (Platform.OS !== 'web') {
+      try {
+        const Notifications = require('expo-notifications') as typeof import('expo-notifications');
+        notifSub = Notifications.addNotificationResponseReceivedListener((response) => {
+          const kind = response?.notification?.request?.content?.data?.kind;
+          if (kind === 'rest-timer') {
+            handleDeepLink('berzerk://active-workout');
+          }
+        });
+      } catch {
+        // ignore if expo-notifications is unavailable
+      }
+    }
+
+    return () => {
+      subscription.remove();
+      notifSub?.remove();
+    };
   }, [isReady, handleDeepLink]);
 
   if (fatalJsError) {
