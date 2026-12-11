@@ -80,24 +80,24 @@ export const buildTodayNotificationContent = async (): Promise<{ title: string; 
 
   if (!nextUp) {
     return {
-      title: 'BERZERK Workout Reminder',
-      body: "Import a training plan to schedule today's workout.",
+      title: 'BERZERK // DAILY BRIEF',
+      body: 'IMPORT A TRAINING PLAN TO SCHEDULE YOUR NEXT SESSION.',
     };
   }
 
   if (nextUp.kind === 'rest') {
     const nextName = nextUp.nextWorkoutAfterRest?.name;
     return {
-      title: 'Rest Day',
-      body: nextName ? `Recovery day. Up next: ${nextName}.` : 'Scheduled recovery day.',
+      title: 'REST DAY // RECOVERY',
+      body: nextName ? `RECOVERY DAY · NEXT UP: ${nextName.toUpperCase()}` : 'SCHEDULED RECOVERY DAY.',
     };
   }
 
   const r = nextUp.routine;
   const exCount = r.exercises?.length || 0;
   const estMin = estimateRoutineMinutes(r);
-  const title = activeDeload ? `Deload · ${r.name}` : `Today's Lift: ${r.name}`;
-  const body = `${exCount} exercise${exCount === 1 ? '' : 's'} ready · ~${estMin} min`;
+  const title = activeDeload ? `DELOAD // ${r.name.toUpperCase()}` : `NEXT UP // ${r.name.toUpperCase()}`;
+  const body = `${exCount} EX READY · ~${estMin} MIN`;
   return { title, body };
 };
 

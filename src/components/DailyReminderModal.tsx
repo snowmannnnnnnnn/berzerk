@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, Switch, Platform } from 'react-native';
 import { Bell, X, Minus, Plus, Send } from 'lucide-react-native';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Button } from './Button';
 import {
@@ -224,11 +224,11 @@ const createStyles = (Colors: ThemeColors) =>
     width: '100%',
     maxWidth: 400,
     backgroundColor: Colors.card,
-    borderRadius: 22,
-    padding: 20,
+    borderRadius: 6,
+    padding: 18,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    gap: 14,
+    borderColor: Colors.borderLight,
+    gap: 13,
   },
   header: {
     flexDirection: 'row',
@@ -241,10 +241,10 @@ const createStyles = (Colors: ThemeColors) =>
     gap: 8,
   },
   headerTitle: {
+    fontFamily: FontFamily.displayExtraBold,
     fontSize: 15,
-    fontWeight: '900',
     color: Colors.text,
-    letterSpacing: 0.8,
+    letterSpacing: 1.0,
   },
   closeBtn: {
     padding: 4,
@@ -254,40 +254,44 @@ const createStyles = (Colors: ThemeColors) =>
     alignItems: 'center',
     gap: 12,
     backgroundColor: Colors.cardElevated,
-    padding: 14,
-    borderRadius: 14,
+    padding: 12,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
   },
   toggleTitle: {
-    fontSize: 15,
-    fontWeight: '800',
+    fontFamily: FontFamily.displayBold,
+    fontSize: 14,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
     color: Colors.text,
   },
   toggleSub: {
+    fontFamily: FontFamily.bodyRegular,
     fontSize: 12,
     color: Colors.textSecondary,
     marginTop: 2,
   },
   sectionLabel: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 10,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    letterSpacing: 1,
+    color: Colors.textMuted,
+    letterSpacing: 1.0,
   },
   timeCard: {
     backgroundColor: Colors.cardElevated,
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 6,
+    padding: 13,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
     gap: 12,
   },
   timeReadout: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 28,
-    fontWeight: '900',
     color: Colors.primary,
     textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
   stepperRow: {
     flexDirection: 'row',
@@ -299,8 +303,9 @@ const createStyles = (Colors: ThemeColors) =>
     gap: 6,
   },
   stepperLabel: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 10,
-    fontWeight: '800',
+    letterSpacing: 0.8,
     color: Colors.textMuted,
   },
   stepperBtns: {
@@ -309,9 +314,9 @@ const createStyles = (Colors: ThemeColors) =>
     gap: 10,
   },
   stepBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
+    width: 32,
+    height: 32,
+    borderRadius: 4,
     backgroundColor: Colors.card,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
@@ -319,11 +324,12 @@ const createStyles = (Colors: ThemeColors) =>
     justifyContent: 'center',
   },
   stepVal: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 16,
-    fontWeight: '800',
     color: Colors.text,
     minWidth: 26,
     textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
   presetsRow: {
     flexDirection: 'row',
@@ -332,9 +338,9 @@ const createStyles = (Colors: ThemeColors) =>
     justifyContent: 'center',
   },
   presetChip: {
-    paddingVertical: 5,
+    paddingVertical: 6,
     paddingHorizontal: 9,
-    borderRadius: 8,
+    borderRadius: 4,
     backgroundColor: Colors.card,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
@@ -344,8 +350,8 @@ const createStyles = (Colors: ThemeColors) =>
     borderColor: Colors.primary,
   },
   presetText: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
     color: Colors.textSecondary,
   },
   presetTextActive: {
@@ -353,30 +359,35 @@ const createStyles = (Colors: ThemeColors) =>
   },
   previewCard: {
     backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
+    borderRadius: 6,
     padding: 12,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
+    borderLeftWidth: 4,
+    borderLeftColor: Colors.primary,
   },
   previewTitle: {
+    fontFamily: FontFamily.displayBold,
     fontSize: 13,
-    fontWeight: '800',
+    letterSpacing: 0.5,
     color: Colors.text,
   },
   previewBody: {
-    fontSize: 12,
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 11,
     color: Colors.textSecondary,
-    marginTop: 2,
+    marginTop: 3,
   },
   webNote: {
+    fontFamily: FontFamily.bodyRegular,
     fontSize: 11,
     color: Colors.textMuted,
     textAlign: 'center',
     lineHeight: 16,
   },
   statusText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
     color: Colors.primary,
     textAlign: 'center',
   },

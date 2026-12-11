@@ -48,6 +48,7 @@ const BerzerkRestLiveActivityLayout = (
           modifiers={[
             font({ size: 11, weight: 'heavy', design: 'monospaced' }),
             foregroundStyle(accent),
+            padding({ leading: 4 }),
             lineLimit(1),
           ]}
         >
@@ -61,7 +62,8 @@ const BerzerkRestLiveActivityLayout = (
           modifiers={[
             font({ size: 12, weight: 'bold', design: 'monospaced' }),
             foregroundStyle(accent),
-            frame({ maxWidth: 56, alignment: 'trailing' }),
+            frame({ maxWidth: 42, alignment: 'trailing' }),
+            padding({ trailing: 2 }),
             lineLimit(1),
           ]}
         />
@@ -74,7 +76,11 @@ const BerzerkRestLiveActivityLayout = (
         />
       ),
       expandedLeading: (
-        <VStack alignment="leading" spacing={2}>
+        <VStack
+          alignment="leading"
+          spacing={2}
+          modifiers={[padding({ leading: 8, top: 2 })]}
+        >
           <Text
             modifiers={[
               font({ size: 9, weight: 'heavy', design: 'monospaced' }),
@@ -100,15 +106,20 @@ const BerzerkRestLiveActivityLayout = (
           timerInterval={restInterval}
           countsDown
           modifiers={[
-            font({ size: 22, weight: 'heavy', design: 'monospaced' }),
+            font({ size: 20, weight: 'heavy', design: 'monospaced' }),
             foregroundStyle(accent),
-            frame({ maxWidth: 92, alignment: 'trailing' }),
+            frame({ maxWidth: 76, alignment: 'trailing' }),
+            padding({ trailing: 8, top: 2 }),
             lineLimit(1),
           ]}
         />
       ),
       expandedBottom: (
-        <VStack alignment="leading" spacing={6} modifiers={[padding({ top: 4 })]}>
+        <VStack
+          alignment="leading"
+          spacing={6}
+          modifiers={[padding({ horizontal: 8, top: 4, bottom: 2 })]}
+        >
           <ProgressView
             timerInterval={restInterval}
             countsDown={false}
@@ -131,7 +142,7 @@ const BerzerkRestLiveActivityLayout = (
               modifiers={[
                 font({ size: 10, weight: 'bold', design: 'monospaced' }),
                 foregroundStyle('#99A6BF'),
-                frame({ maxWidth: 70, alignment: 'trailing' }),
+                frame({ maxWidth: 56, alignment: 'trailing' }),
                 lineLimit(1),
               ]}
             />
@@ -143,15 +154,15 @@ const BerzerkRestLiveActivityLayout = (
           alignment="center"
           spacing={12}
           modifiers={[
-            padding({ horizontal: 14, vertical: 13 }),
+            padding({ horizontal: 16, vertical: 14 }),
             activityBackgroundTint(bgTint),
           ]}
         >
           {/* Left Cockpit Racing Stripe */}
           <VStack
             modifiers={[
-              frame({ width: 4, height: 64 }),
-              background(accent, shapes.roundedRectangle({ cornerRadius: 2 })),
+              frame({ width: 3, height: 54 }),
+              background(accent, shapes.roundedRectangle({ cornerRadius: 1.5 })),
             ]}
           >
             <Spacer />
@@ -221,6 +232,7 @@ const BerzerkRestLiveActivityLayout = (
         modifiers={[
           font({ size: 10, weight: 'heavy', design: 'monospaced' }),
           foregroundStyle(accent),
+          padding({ leading: 4 }),
           lineLimit(1),
         ]}
       >
@@ -234,7 +246,8 @@ const BerzerkRestLiveActivityLayout = (
         modifiers={[
           font({ size: 12, weight: 'bold', design: 'monospaced' }),
           foregroundStyle('#F2F5FA'),
-          frame({ maxWidth: 58, alignment: 'trailing' }),
+          frame({ maxWidth: 44, alignment: 'trailing' }),
+          padding({ trailing: 2 }),
           lineLimit(1),
         ]}
       />
@@ -250,7 +263,11 @@ const BerzerkRestLiveActivityLayout = (
       </Text>
     ),
     expandedLeading: (
-      <VStack alignment="leading" spacing={2}>
+      <VStack
+        alignment="leading"
+        spacing={2}
+        modifiers={[padding({ leading: 8, top: 2 })]}
+      >
         <Text
           modifiers={[
             font({ size: 9, weight: 'heavy', design: 'monospaced' }),
@@ -278,13 +295,17 @@ const BerzerkRestLiveActivityLayout = (
         modifiers={[
           font({ size: 18, weight: 'heavy', design: 'monospaced' }),
           foregroundStyle('#F2F5FA'),
-          frame({ maxWidth: 86, alignment: 'trailing' }),
+          frame({ maxWidth: 74, alignment: 'trailing' }),
+          padding({ trailing: 8, top: 2 }),
           lineLimit(1),
         ]}
       />
     ),
     expandedBottom: (
-      <HStack alignment="center" modifiers={[padding({ top: 4 })]}>
+      <HStack
+        alignment="center"
+        modifiers={[padding({ horizontal: 8, top: 4, bottom: 2 })]}
+      >
         <Text
           modifiers={[
             font({ size: 11, weight: 'bold', design: 'monospaced' }),
@@ -313,15 +334,15 @@ const BerzerkRestLiveActivityLayout = (
         alignment="center"
         spacing={12}
         modifiers={[
-          padding({ horizontal: 14, vertical: 13 }),
+          padding({ horizontal: 16, vertical: 14 }),
           activityBackgroundTint(bgTint),
         ]}
       >
         {/* Left Cockpit Racing Stripe */}
         <VStack
           modifiers={[
-            frame({ width: 4, height: 54 }),
-            background(accent, shapes.roundedRectangle({ cornerRadius: 2 })),
+            frame({ width: 3, height: 48 }),
+            background(accent, shapes.roundedRectangle({ cornerRadius: 1.5 })),
           ]}
         >
           <Spacer />
