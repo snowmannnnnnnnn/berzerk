@@ -59,6 +59,25 @@ const VALID_SET_TYPES: SetType[] = ['W', 'N', 'D', 'F'];
 const isPlainObject = (val: unknown): val is Record<string, unknown> =>
   typeof val === 'object' && val !== null && !Array.isArray(val);
 
+const coerceOptionalText = (val: unknown, sep = ', '): string | undefined => {
+  if (val === undefined || val === null) return undefined;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (Array.isArray(val)) {
+    const parts = val
+      .filter((item) => typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean')
+      .map((item) => String(item).trim())
+      .filter((s) => s.length > 0);
+    return parts.length > 0 ? parts.join(sep) : undefined;
+  }
+  if (typeof val === 'number' || typeof val === 'boolean') {
+    return String(val);
+  }
+  return undefined;
+};
+
 const isValidDateStr = (val: string): boolean => {
   if (!DATE_RE.test(val)) return false;
   const [y, m, d] = val.split('-').map(Number);
@@ -105,7 +124,7 @@ export function validatePlan(raw: unknown): PlanValidationResult {
         push('plan.durationWeeks', 'Must be an integer >= 1.');
       }
     }
-    if (raw.plan.notes !== undefined && typeof raw.plan.notes !== 'string') {
+    if (raw.plan.notes !== undefined && raw.plan.notes !== null && typeof raw.plan.notes !== 'string' && !Array.isArray(raw.plan.notes)) {
       push('plan.notes', 'Must be a string.');
     }
   }
@@ -329,11 +348,34 @@ export function validatePlan(raw: unknown): PlanValidationResult {
 
   const normalizedPlan: PlanFileV1 = {
     ...rawPlan,
+    plan: {
+      ...rawPlan.plan,
+      name: rawPlan.plan.name.trim(),
+      notes: coerceOptionalText(rawPlan.plan.notes, '\n'),
+    },
     ...(normalizedWeekly ? { weeklySchedule: normalizedWeekly } : {}),
+    ...(rawPlan.deloads
+      ? {
+          deloads: rawPlan.deloads.map((dl) => ({
+            ...dl,
+            note: coerceOptionalText(dl.note, ' '),
+          })),
+        }
+      : {}),
+    exercises: rawPlan.exercises.map((ex) => ({
+      ...ex,
+      name: ex.name.trim(),
+      secondaryMuscles: coerceOptionalText(ex.secondaryMuscles, ', '),
+      instructions: coerceOptionalText(ex.instructions, '\n'),
+    })),
     days: rawPlan.days.map((day) => ({
       ...day,
+      name: day.name.trim(),
+      description: coerceOptionalText(day.description, ' '),
       exercises: day.exercises.map((ex) => ({
         ...ex,
+        model: coerceOptionalText(ex.model, ' '),
+        notes: coerceOptionalText(ex.notes, '\n'),
         sets: ex.sets
           .filter((s) => s.type !== 'W')
           .map((s) => ({

@@ -91,6 +91,7 @@ export const PlanImportScreen: React.FC = () => {
 
   const handleConfirmImport = async () => {
     if (!validatedPlan) return;
+    setErrors([]);
     setImporting(true);
     try {
       await applyImport(validatedPlan);
@@ -98,6 +99,14 @@ export const PlanImportScreen: React.FC = () => {
         index: 0,
         routes: [{ name: 'MainTabs', params: { screen: 'Home' } }],
       });
+    } catch (err: any) {
+      console.error('Plan import failed:', err);
+      setErrors([
+        {
+          path: 'Import',
+          message: err?.message || 'Could not save the imported plan. Please try again.',
+        },
+      ]);
     } finally {
       setImporting(false);
     }
@@ -178,10 +187,16 @@ export const PlanImportScreen: React.FC = () => {
             <View style={styles.statusHeader}>
               <AlertCircle size={18} color={Colors.danger} />
               <Text style={styles.errorTitle}>
-                Validation failed ({errors.length} issue{errors.length === 1 ? '' : 's'})
+                {errors.length === 1 && errors[0].path === 'Import'
+                  ? 'Import failed'
+                  : `Validation failed (${errors.length} issue${errors.length === 1 ? '' : 's'})`}
               </Text>
             </View>
-            <Text style={styles.errorHint}>Nothing was imported. Fix these in your JSON and retry:</Text>
+            <Text style={styles.errorHint}>
+              {errors.length === 1 && errors[0].path === 'Import'
+                ? 'Nothing was changed. See the error details below:'
+                : 'Nothing was imported. Fix these in your JSON and retry:'}
+            </Text>
             <View style={styles.errorList}>
               {errors.map((e, idx) => (
                 <View key={idx} style={styles.errorRow}>

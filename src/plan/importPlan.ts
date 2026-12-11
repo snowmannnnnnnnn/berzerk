@@ -82,6 +82,25 @@ export async function previewImport(planFile: PlanFileV1): Promise<ImportPreview
   };
 }
 
+function toSqliteText(val: unknown, sep = ', '): string | null {
+  if (val === undefined || val === null) return null;
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (Array.isArray(val)) {
+    const parts = val
+      .filter((item) => typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean')
+      .map((item) => String(item).trim())
+      .filter((s) => s.length > 0);
+    return parts.length > 0 ? parts.join(sep) : null;
+  }
+  if (typeof val === 'number' || typeof val === 'boolean') {
+    return String(val);
+  }
+  return null;
+}
+
 export async function applyImport(planFile: PlanFileV1): Promise<void> {
   const now = new Date().toISOString();
   const restRules = planFile.restRules || DEFAULT_REST_RULES;
@@ -253,6 +272,9 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
         const idRemap = new Map<string, string>();
 
         for (const def of planFile.exercises) {
+          const secondaryMuscles = toSqliteText(def.secondaryMuscles, ', ');
+          const movementPattern = toSqliteText(def.movementPattern, ' ');
+          const instructions = toSqliteText(def.instructions, '\n');
           const matched = matchCatalogExercise(def, existingExercises);
           if (matched) {
             idRemap.set(def.id, matched.id);
@@ -267,9 +289,9 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
                   def.name,
                   def.muscle,
                   def.equipment,
-                  def.secondaryMuscles || null,
-                  def.movementPattern || null,
-                  def.instructions || null,
+                  secondaryMuscles,
+                  movementPattern,
+                  instructions,
                   matched.id,
                 ]
               );
@@ -278,15 +300,22 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
             idRemap.set(def.id, def.id);
             db.runSync(
               `INSERT INTO exercises (id, name, category, secondaryMuscles, movementPattern, equipment, instructions, isCustom, createdAt)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 name = excluded.name,
+                 category = excluded.category,
+                 secondaryMuscles = COALESCE(excluded.secondaryMuscles, exercises.secondaryMuscles),
+                 movementPattern = COALESCE(excluded.movementPattern, exercises.movementPattern),
+                 equipment = excluded.equipment,
+                 instructions = COALESCE(excluded.instructions, exercises.instructions);`,
               [
                 def.id,
                 def.name,
                 def.muscle,
-                def.secondaryMuscles || null,
-                def.movementPattern || null,
+                secondaryMuscles,
+                movementPattern,
                 def.equipment,
-                def.instructions || null,
+                instructions,
                 1,
                 now,
               ]
@@ -296,9 +325,9 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
               name: def.name,
               category: def.muscle,
               equipment: def.equipment,
-              secondaryMuscles: def.secondaryMuscles,
-              movementPattern: def.movementPattern,
-              instructions: def.instructions,
+              secondaryMuscles: secondaryMuscles || undefined,
+              movementPattern: (movementPattern as Exercise['movementPattern']) || undefined,
+              instructions: instructions || undefined,
               isCustom: true,
               createdAt: now,
             });
@@ -322,21 +351,7 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
           const group = getGroupName(day.name);
           const groupStyle = getGroupStyle(group);
 
-          db.runSync(
-            `INSERT OR REPLACE INTO routines (id, planId, isArchived, name, description, colorHex, targetSplit, createdAt, updatedAt)
-             VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?);`,
-            [
-              day.id,
-              planFile.plan.id,
-              day.name,
-              day.description || null,
-              groupStyle.color,
-              group,
-              existing?.createdAt || now,
-              now,
-            ]
-          );
-
+          // Read existing per-exercise rest times before replacing routine_exercises
           const prevRestRows = db.getAllSync<{ exerciseId: string; restSeconds: number }>(
             `SELECT exerciseId, restSeconds FROM routine_exercises WHERE routineId = ?;`,
             [day.id]
@@ -347,6 +362,31 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
               prevRestByExId.set(row.exerciseId, row.restSeconds);
             }
           }
+
+          // Use ON CONFLICT DO UPDATE (instead of INSERT OR REPLACE) so existing
+          // calendar_schedules foreign-key references are not nullified on re-import.
+          db.runSync(
+            `INSERT INTO routines (id, planId, isArchived, name, description, colorHex, targetSplit, createdAt, updatedAt)
+             VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               planId = excluded.planId,
+               isArchived = 0,
+               name = excluded.name,
+               description = excluded.description,
+               colorHex = excluded.colorHex,
+               targetSplit = excluded.targetSplit,
+               updatedAt = excluded.updatedAt;`,
+            [
+              day.id,
+              planFile.plan.id,
+              day.name,
+              toSqliteText(day.description, ' '),
+              groupStyle.color,
+              group,
+              existing?.createdAt || now,
+              now,
+            ]
+          );
 
           db.runSync(`DELETE FROM routine_exercises WHERE routineId = ?;`, [day.id]);
 
@@ -376,7 +416,7 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
             });
 
             db.runSync(
-              `INSERT INTO routine_exercises (id, routineId, exerciseId, orderIndex, targetSets, targetRepsMin, targetRepsMax, targetRpe, restSeconds, model, notes)
+              `INSERT OR REPLACE INTO routine_exercises (id, routineId, exerciseId, orderIndex, targetSets, targetRepsMin, targetRepsMax, targetRpe, restSeconds, model, notes)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
               [
                 reId,
@@ -388,14 +428,14 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
                 Math.max(...expandedSets.map((s) => s.repsMax)),
                 null,
                 restSeconds,
-                exRef.model || null,
-                exRef.notes || null,
+                toSqliteText(exRef.model, ' '),
+                toSqliteText(exRef.notes, '\n'),
               ]
             );
 
             for (const s of expandedSets) {
               db.runSync(
-                `INSERT INTO routine_sets (id, routineExerciseId, setNumber, setType, repsMin, repsMax, weightKg)
+                `INSERT OR REPLACE INTO routine_sets (id, routineExerciseId, setNumber, setType, repsMin, repsMax, weightKg)
                  VALUES (?, ?, ?, ?, ?, ?, ?);`,
                 [s.id, reId, s.setNumber, s.setType, s.repsMin, s.repsMax, s.weightKg ?? null]
               );

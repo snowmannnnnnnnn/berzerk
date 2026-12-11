@@ -216,7 +216,7 @@ Paste this prompt along with your training program (notes, spreadsheet, or PDF) 
 - \`"weeklySchedule"\` (optional): \`{ "mon": "pull-a", "tue": "legs-a", "wed": "push-a", "thu": "pull-b", "fri": "legs-b", "sat": "push-b", "sun": null }\`
 - \`"restRules"\` (optional): \`{ "byReps": [{ "upToReps": 8, "seconds": 180 }, { "upToReps": 12, "seconds": 120 }] }\`
 - \`"deloads"\` (optional): \`[{ "from": "YYYY-MM-DD", "to": "YYYY-MM-DD", "setsMultiplier": 0.5, "weightMultiplier": 0.9 }]\`
-- \`"exercises"\`: \`[{ "id", "name", "muscle", "equipment", "movementPattern"?, "secondaryMuscles"?, "instructions"? }]\`
+- \`"exercises"\`: \`[{ "id", "name", "muscle", "equipment", "movementPattern"?, "secondaryMuscles"?, "instructions"? }]\` (all optional text fields like \`secondaryMuscles\`, \`instructions\`, \`description\`, and \`notes\` must be plain strings, not arrays — use comma-separated text for \`secondaryMuscles\`)
   - Valid \`muscle\`: \`Chest\`, \`Back\`, \`Shoulders\`, \`Biceps\`, \`Triceps\`, \`Forearms\`, \`Quadriceps\`, \`Hamstrings\`, \`Glutes\`, \`Calves\`, \`Abs\`, \`Cardio\`, \`Full Body\`
   - Valid \`equipment\`: \`Barbell\`, \`Dumbbell\`, \`Cable\`, \`Machine\`, \`Bodyweight\`, \`EZ Bar\`, \`Kettlebell\`, \`Smith Machine\`, \`Bands\`, \`Other\`
 - \`"days"\`: \`[{ "id", "name", "description"?, "exercises": [{ "exerciseId", "model"?, "restSeconds"?, "sets": [{ "reps": number | [min, max] }], "notes"? }] }]\`
