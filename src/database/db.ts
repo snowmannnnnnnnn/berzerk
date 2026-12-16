@@ -177,6 +177,13 @@ export const initializeDatabase = async () => {
         notes TEXT,
         createdAt TEXT NOT NULL
       );
+
+      CREATE INDEX IF NOT EXISTS idx_set_logs_workoutLogId ON set_logs (workoutLogId);
+      CREATE INDEX IF NOT EXISTS idx_set_logs_exerciseId ON set_logs (exerciseId);
+      CREATE INDEX IF NOT EXISTS idx_workout_logs_startTime ON workout_logs (startTime);
+      CREATE INDEX IF NOT EXISTS idx_workout_logs_routineId ON workout_logs (routineId);
+      CREATE INDEX IF NOT EXISTS idx_routine_exercises_routineId ON routine_exercises (routineId);
+      CREATE INDEX IF NOT EXISTS idx_routine_sets_routineExerciseId ON routine_sets (routineExerciseId);
     `);
 
     // Idempotent column migrations for existing databases

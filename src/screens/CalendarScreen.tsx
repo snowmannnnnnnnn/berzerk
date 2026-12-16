@@ -134,12 +134,12 @@ export const CalendarScreen: React.FC = () => {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
+      if (nextState === 'active' && navigation.isFocused()) {
         loadData();
       }
     });
     return () => sub.remove();
-  }, [loadData]);
+  }, [navigation, loadData]);
 
   const handleShiftSchedule = async (direction: 'push' | 'pull') => {
     if (direction === 'push') {
@@ -147,13 +147,11 @@ export const CalendarScreen: React.FC = () => {
     } else {
       await CycleRepository.pullScheduleBackOneDay();
     }
-    syncBerzerkWidgets().catch(() => {});
     await loadData();
   };
 
   const handleResetSchedule = async () => {
     await CycleRepository.resetScheduleOverrides();
-    syncBerzerkWidgets().catch(() => {});
     await loadData();
   };
 
@@ -342,18 +340,18 @@ export const CalendarScreen: React.FC = () => {
               const remainingEx = Math.max(0, exList.length - visibleEx.length);
 
               return (
-                <View style={[styles.projectedCard, { backgroundColor: grp.color }]}>
+                <View style={[styles.projectedCard, { borderLeftColor: grp.color || Colors.primary }]}>
                   <View style={styles.projectedHeaderRow}>
-                    <View style={styles.projectedTagPill}>
-                      <Text style={[styles.projectedTagText, { color: grp.textColor }]}>
+                    <View style={[styles.projectedTagPill, { borderColor: grp.color || Colors.accent }]}>
+                      <Text style={[styles.projectedTagText, { color: grp.color || Colors.accent }]}>
                         SCHEDULED · {formatFriendlyDate(selectedDate).toUpperCase()}
                       </Text>
                     </View>
-                    <Text style={[styles.projectedMinsText, { color: grp.textColor }]}>
-                      {estMins} mins
+                    <Text style={styles.projectedMinsText}>
+                      {estMins} MIN
                     </Text>
                   </View>
-                  <Text style={[styles.projectedTitle, { color: grp.textColor }]}>
+                  <Text style={styles.projectedTitle}>
                     {routine.name}
                   </Text>
                   {visibleEx.length > 0 ? (
@@ -361,18 +359,18 @@ export const CalendarScreen: React.FC = () => {
                       {visibleEx.map((re, idx) => (
                         <View key={re.id || idx} style={styles.projectedExRow}>
                           <Text
-                            style={[styles.projectedExName, { color: grp.textColor }]}
+                            style={styles.projectedExName}
                             numberOfLines={1}
                           >
                             {idx + 1}. {re.exercise?.name || re.exerciseId}
                           </Text>
-                          <Text style={[styles.projectedExMeta, { color: grp.textColor }]}>
+                          <Text style={styles.projectedExMeta}>
                             {re.targetSets}×{re.targetRepsMin === re.targetRepsMax ? re.targetRepsMin : `${re.targetRepsMin}-${re.targetRepsMax}`}
                           </Text>
                         </View>
                       ))}
                       {remainingEx > 0 ? (
-                        <Text style={[styles.projectedMoreText, { color: grp.textColor }]}>
+                        <Text style={styles.projectedMoreText}>
                           + {remainingEx} more exercise{remainingEx > 1 ? 's' : ''}
                         </Text>
                       ) : null}
@@ -639,7 +637,12 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     backgroundColor: 'transparent',
   },
   projectedCard: {
-    borderRadius: 20,
+    backgroundColor: Colors.card,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderLeftWidth: 5,
+    borderLeftColor: Colors.primary,
     padding: 16,
     gap: 10,
   },
@@ -649,31 +652,39 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     alignItems: 'center',
   },
   projectedTagPill: {
-    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.18)' : 'rgba(14, 15, 18, 0.14)',
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 10,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.accent,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 3,
   },
   projectedTagText: {
+    fontFamily: FontFamily.monoBold,
     fontSize: 10,
-    fontWeight: '900',
-    color: Colors.heroCardText,
+    letterSpacing: 0.8,
+    color: Colors.accent,
   },
   projectedMinsText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: Colors.heroCardText,
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   projectedTitle: {
+    fontFamily: FontFamily.displayExtraBold,
     fontSize: 20,
-    fontWeight: '900',
-    color: Colors.heroCardText,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    color: Colors.text,
   },
   projectedExList: {
-    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.14)' : 'rgba(14, 15, 18, 0.12)',
-    borderRadius: 12,
-    padding: 12,
-    gap: 5,
+    backgroundColor: Colors.cardElevated,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    padding: 10,
+    gap: 6,
   },
   projectedExRow: {
     flexDirection: 'row',
@@ -683,19 +694,20 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   },
   projectedExName: {
     flex: 1,
+    fontFamily: FontFamily.bodySemiBold,
     fontSize: 13,
-    fontWeight: '800',
-    color: Colors.heroCardText,
+    color: Colors.text,
   },
   projectedExMeta: {
-    fontSize: 12,
-    fontWeight: '700',
-    opacity: 0.78,
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   projectedMoreText: {
-    fontSize: 12,
-    fontWeight: '700',
-    opacity: 0.74,
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 11,
+    color: Colors.textMuted,
     marginTop: 2,
   },
   sectionHeader: {
@@ -775,10 +787,10 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     width: '100%',
     maxWidth: 380,
     backgroundColor: Colors.card,
-    borderRadius: 20,
+    borderRadius: 6,
     padding: 20,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    borderColor: Colors.borderLight,
     gap: 12,
   },
   modalHeader: {
@@ -802,7 +814,7 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   },
   shiftPreviewBox: {
     backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
+    borderRadius: 4,
     padding: 10,
     borderWidth: 1,
     borderColor: Colors.cardBorder,

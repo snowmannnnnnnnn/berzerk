@@ -7,9 +7,13 @@ import { estimateRoutineMinutes } from './restRules';
 
 const REST_NOTIF_ID_KEY = 'rest_timer_notif_id';
 const REST_NOTIF_ASKED_KEY = 'rest_timer_perm_asked_v1';
+const DAILY_NOTIF_SIG_KEY = 'notifications.lastSyncSig';
 
 let handlerConfigured = false;
 let restNotifSeq = 0;
+let cachedRestNotif: { id: string; endsAtMs: number; exerciseName?: string } | null | undefined =
+  undefined;
+let cachedNotifPermGranted: boolean | null = null;
 
 const getNotificationsModule = (): typeof NotificationsType | null => {
   if (Platform.OS === 'web') {
@@ -106,17 +110,37 @@ export const syncDailyWorkoutNotification = async (): Promise<void> => {
   if (!Notifications) return;
 
   try {
-    const prevId = await SettingsRepository.get(SETTINGS_KEYS.NOTIF_SCHEDULED_ID);
+    const [settings, prevId, prevSig] = await Promise.all([
+      getNotificationSettings(),
+      SettingsRepository.get(SETTINGS_KEYS.NOTIF_SCHEDULED_ID),
+      SettingsRepository.get(DAILY_NOTIF_SIG_KEY),
+    ]);
+
+    if (!settings.enabled) {
+      if (prevId) {
+        await Notifications.cancelScheduledNotificationAsync(prevId).catch(() => {});
+        await SettingsRepository.remove(SETTINGS_KEYS.NOTIF_SCHEDULED_ID);
+      }
+      if (prevSig) {
+        await SettingsRepository.remove(DAILY_NOTIF_SIG_KEY);
+      }
+      return;
+    }
+
+    const granted = await requestNotificationPermission();
+    cachedNotifPermGranted = granted;
+    if (!granted) return;
+
+    const { title, body } = await buildTodayNotificationContent();
+    const sig = `${settings.hour}:${settings.minute}|${title}|${body}`;
+    if (prevId && prevSig === sig) {
+      return;
+    }
+
     if (prevId) {
       await Notifications.cancelScheduledNotificationAsync(prevId).catch(() => {});
       await SettingsRepository.remove(SETTINGS_KEYS.NOTIF_SCHEDULED_ID);
     }
-
-    const settings = await getNotificationSettings();
-    if (!settings.enabled) return;
-
-    const granted = await requestNotificationPermission();
-    if (!granted) return;
 
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('daily-workout', {
@@ -124,8 +148,6 @@ export const syncDailyWorkoutNotification = async (): Promise<void> => {
         importance: Notifications.AndroidImportance.HIGH,
       });
     }
-
-    const { title, body } = await buildTodayNotificationContent();
 
     const id = await Notifications.scheduleNotificationAsync({
       content: {
@@ -141,6 +163,7 @@ export const syncDailyWorkoutNotification = async (): Promise<void> => {
     });
 
     await SettingsRepository.set(SETTINGS_KEYS.NOTIF_SCHEDULED_ID, id);
+    await SettingsRepository.set(DAILY_NOTIF_SIG_KEY, sig);
   } catch (err) {
     console.warn('Failed to sync daily notification:', err);
   }
@@ -182,17 +205,49 @@ export const formatReminderTime = (hour: number, minute: number): string => {
   return `${h12}:${mStr} ${period}`;
 };
 
-export const cancelRestEndNotification = async (): Promise<void> => {
-  restNotifSeq += 1;
+export const primeRestNotificationPermission = async (): Promise<void> => {
+  if (cachedNotifPermGranted === true) return;
   const Notifications = getNotificationsModule();
   if (!Notifications) return;
 
   try {
-    const prevId = await SettingsRepository.get(REST_NOTIF_ID_KEY);
+    const existingPerm = await Notifications.getPermissionsAsync();
+    let granted = existingPerm.status === 'granted';
+    if (!granted) {
+      const alreadyAsked = await SettingsRepository.get(REST_NOTIF_ASKED_KEY);
+      if (alreadyAsked === 'true') {
+        cachedNotifPermGranted = false;
+        return;
+      }
+      await SettingsRepository.set(REST_NOTIF_ASKED_KEY, 'true');
+      const requested = await Notifications.requestPermissionsAsync();
+      granted = requested.status === 'granted';
+    }
+    cachedNotifPermGranted = granted;
+  } catch {
+    // non-fatal
+  }
+};
+
+export const cancelRestEndNotification = async (): Promise<void> => {
+  restNotifSeq += 1;
+  if (cachedRestNotif === null) return;
+  const Notifications = getNotificationsModule();
+  if (!Notifications) {
+    cachedRestNotif = null;
+    return;
+  }
+
+  try {
+    const prevId =
+      cachedRestNotif !== undefined
+        ? cachedRestNotif.id
+        : await SettingsRepository.get(REST_NOTIF_ID_KEY);
     if (prevId) {
       await Notifications.cancelScheduledNotificationAsync(prevId).catch(() => {});
       await SettingsRepository.remove(REST_NOTIF_ID_KEY);
     }
+    cachedRestNotif = null;
   } catch {
     // non-fatal
   }
@@ -202,6 +257,14 @@ export const scheduleRestEndNotification = async (
   endsAtMs: number,
   exerciseName?: string
 ): Promise<void> => {
+  if (
+    cachedRestNotif &&
+    cachedRestNotif.endsAtMs === endsAtMs &&
+    cachedRestNotif.exerciseName === exerciseName
+  ) {
+    return;
+  }
+
   const mySeq = ++restNotifSeq;
   const Notifications = getNotificationsModule();
   if (!Notifications) return;
@@ -213,23 +276,37 @@ export const scheduleRestEndNotification = async (
   }
 
   try {
-    const prevId = await SettingsRepository.get(REST_NOTIF_ID_KEY);
+    const prevId =
+      cachedRestNotif !== undefined
+        ? cachedRestNotif?.id ?? null
+        : await SettingsRepository.get(REST_NOTIF_ID_KEY);
     if (prevId) {
       await Notifications.cancelScheduledNotificationAsync(prevId).catch(() => {});
       await SettingsRepository.remove(REST_NOTIF_ID_KEY);
     }
+    cachedRestNotif = null;
 
     if (mySeq !== restNotifSeq) return;
 
-    const existingPerm = await Notifications.getPermissionsAsync();
-    let granted = existingPerm.status === 'granted';
+    let granted = cachedNotifPermGranted === true;
     if (!granted) {
-      const alreadyAsked = await SettingsRepository.get(REST_NOTIF_ASKED_KEY);
-      if (alreadyAsked === 'true') return;
-      await SettingsRepository.set(REST_NOTIF_ASKED_KEY, 'true');
-      const requested = await Notifications.requestPermissionsAsync();
-      granted = requested.status === 'granted';
-      if (!granted) return;
+      const existingPerm = await Notifications.getPermissionsAsync();
+      granted = existingPerm.status === 'granted';
+      if (!granted) {
+        const alreadyAsked = await SettingsRepository.get(REST_NOTIF_ASKED_KEY);
+        if (alreadyAsked === 'true') {
+          cachedNotifPermGranted = false;
+          return;
+        }
+        await SettingsRepository.set(REST_NOTIF_ASKED_KEY, 'true');
+        const requested = await Notifications.requestPermissionsAsync();
+        granted = requested.status === 'granted';
+        if (!granted) {
+          cachedNotifPermGranted = false;
+          return;
+        }
+      }
+      cachedNotifPermGranted = true;
     }
 
     if (mySeq !== restNotifSeq) return;
@@ -263,6 +340,7 @@ export const scheduleRestEndNotification = async (
       return;
     }
 
+    cachedRestNotif = { id, endsAtMs, exerciseName };
     await SettingsRepository.set(REST_NOTIF_ID_KEY, id);
   } catch {
     // Never interrupt active workout if OS notification fails

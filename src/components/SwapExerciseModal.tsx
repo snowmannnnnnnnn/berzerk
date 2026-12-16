@@ -3,7 +3,6 @@ import { View, Text, StyleSheet, Modal, TouchableOpacity, TextInput, FlatList } 
 import { RefreshCw, Search, X, Check, Dumbbell } from 'lucide-react-native';
 import { ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
-import { GlassSurface } from './GlassSurface';
 import { OnlineSearchFooter } from './OnlineSearchFooter';
 import { Exercise, MuscleGroup } from '../types';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
@@ -97,7 +96,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <GlassSurface borderRadius={24} blurIntensity={65} style={styles.container}>
+        <View style={styles.container}>
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
@@ -225,7 +224,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
               </View>
             }
           />
-        </GlassSurface>
+        </View>
       </View>
     </Modal>
   );
@@ -240,6 +239,11 @@ const createStyles = (Colors: ThemeColors) =>
   },
   container: {
     height: '80%',
+    backgroundColor: Colors.card,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
     borderBottomLeftRadius: 0,
     borderBottomRightRadius: 0,
     paddingTop: 20,
@@ -275,7 +279,7 @@ const createStyles = (Colors: ThemeColors) =>
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.inputBg,
-    borderRadius: 12,
+    borderRadius: 4,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderWidth: 1,
@@ -327,7 +331,7 @@ const createStyles = (Colors: ThemeColors) =>
     justifyContent: 'space-between',
     backgroundColor: Colors.cardElevated,
     padding: 14,
-    borderRadius: 12,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
   },
@@ -348,7 +352,7 @@ const createStyles = (Colors: ThemeColors) =>
   selectArrow: {
     width: 32,
     height: 32,
-    borderRadius: 16,
+    borderRadius: 4,
     backgroundColor: Colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',

@@ -5,7 +5,7 @@ import ReanimatedSwipeable, {
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import * as Haptics from 'expo-haptics';
 import { Trash2 } from 'lucide-react-native';
-import { ThemeColors } from '../theme/colors';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 
 interface SwipeableSetRowProps {
@@ -76,7 +76,7 @@ const createStyles = (Colors: ThemeColors) =>
   deleteBtn: {
     height: 44,
     paddingHorizontal: 14,
-    borderRadius: 11,
+    borderRadius: 4,
     backgroundColor: Colors.danger,
     flexDirection: 'row',
     alignItems: 'center',
@@ -84,8 +84,10 @@ const createStyles = (Colors: ThemeColors) =>
     gap: 5,
   },
   deleteText: {
-    fontSize: 12,
-    fontWeight: '800',
+    fontFamily: FontFamily.displayBold,
+    fontSize: 11,
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
     color: Colors.dangerText,
   },
 });

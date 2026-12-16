@@ -735,7 +735,26 @@ function sanitizeForPlist<T>(value: T): T {
   return value;
 }
 
-export async function syncBerzerkWidgets(): Promise<void> {
+const WIDGET_SYNC_HASH_KEY = 'widgets.lastSyncHash';
+
+let inFlightSync: Promise<void> | null = null;
+let queuedSync = false;
+let queuedForce = false;
+let lastSyncedHash: string | null | undefined = undefined;
+
+function fingerprintPayload(str: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 5381;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 = ((h2 << 5) + h2) ^ c;
+  }
+  return `${str.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`;
+}
+
+async function runSyncBerzerkWidgets(force: boolean): Promise<void> {
   if (Platform.OS !== 'ios') return;
 
   try {
@@ -744,10 +763,28 @@ export async function syncBerzerkWidgets(): Promise<void> {
 
     const { todaySnapshot, tomorrowSnapshot, tomorrowMidnight } = await buildWidgetTimeline();
     const cleanToday = sanitizeForPlist(todaySnapshot);
+    const cleanTomorrow = tomorrowSnapshot ? sanitizeForPlist(tomorrowSnapshot) : null;
+    const tomorrowMidnightMs = tomorrowMidnight ? tomorrowMidnight.getTime() : null;
+
+    const hash = fingerprintPayload(
+      JSON.stringify({
+        today: cleanToday,
+        tomorrow: cleanTomorrow,
+        tomorrowMidnightMs,
+      })
+    );
+
+    if (lastSyncedHash === undefined) {
+      lastSyncedHash = await SettingsRepository.get(WIDGET_SYNC_HASH_KEY);
+    }
+
+    if (!force && lastSyncedHash === hash) {
+      return;
+    }
+
     const { BerzerkNextUpWidget } = require('./BerzerkNextUpWidget') as typeof import('./BerzerkNextUpWidget');
 
-    if (tomorrowSnapshot && tomorrowMidnight && typeof BerzerkNextUpWidget.updateTimeline === 'function') {
-      const cleanTomorrow = sanitizeForPlist(tomorrowSnapshot);
+    if (cleanTomorrow && tomorrowMidnight && typeof BerzerkNextUpWidget.updateTimeline === 'function') {
       BerzerkNextUpWidget.updateTimeline([
         { date: new Date(), props: cleanToday },
         { date: tomorrowMidnight, props: cleanTomorrow },
@@ -755,7 +792,34 @@ export async function syncBerzerkWidgets(): Promise<void> {
     } else {
       BerzerkNextUpWidget.updateSnapshot(cleanToday);
     }
+
+    lastSyncedHash = hash;
+    await SettingsRepository.setAsync(WIDGET_SYNC_HASH_KEY, hash);
   } catch {
     // WidgetKit sync must never interrupt app flows (e.g., Expo Go or Web).
   }
+}
+
+export async function syncBerzerkWidgets(options?: { force?: boolean }): Promise<void> {
+  const force = Boolean(options?.force);
+  if (inFlightSync) {
+    queuedSync = true;
+    if (force) queuedForce = true;
+    return inFlightSync;
+  }
+
+  inFlightSync = (async () => {
+    let nextForce = force;
+    while (true) {
+      await runSyncBerzerkWidgets(nextForce);
+      if (!queuedSync) break;
+      queuedSync = false;
+      nextForce = queuedForce;
+      queuedForce = false;
+    }
+  })().finally(() => {
+    inFlightSync = null;
+  });
+
+  return inFlightSync;
 }

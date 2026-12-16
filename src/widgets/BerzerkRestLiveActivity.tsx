@@ -36,6 +36,7 @@ const BerzerkRestLiveActivityLayout = (
     Boolean(props.isResting) &&
     props.restEndsAtMs > props.restStartedAtMs;
   const isStale = Boolean(environment?.isStale);
+  const isDimmed = Boolean(environment?.isLuminanceReduced);
   const resting = hasRestRange && !isStale;
   const restFinished = hasRestRange && isStale;
 
@@ -63,7 +64,19 @@ const BerzerkRestLiveActivityLayout = (
           REST
         </Text>
       ),
-      compactTrailing: (
+      compactTrailing: isDimmed ? (
+        <Text
+          modifiers={[
+            font({ size: 12, weight: 'bold', design: 'rounded' }),
+            foregroundStyle(accent),
+            frame({ maxWidth: 52, alignment: 'trailing' }),
+            padding({ trailing: 4 }),
+            lineLimit(1),
+          ]}
+        >
+          ...
+        </Text>
+      ) : (
         <Text
           timerInterval={restInterval}
           countsDown={true}
@@ -116,7 +129,19 @@ const BerzerkRestLiveActivityLayout = (
           </Text>
         </VStack>
       ),
-      expandedTrailing: (
+      expandedTrailing: isDimmed ? (
+        <Text
+          modifiers={[
+            font({ size: 14, weight: 'heavy', design: 'rounded' }),
+            foregroundStyle(accent),
+            frame({ maxWidth: 80, alignment: 'trailing' }),
+            padding({ trailing: 8, top: 2 }),
+            lineLimit(1),
+          ]}
+        >
+          RESTING
+        </Text>
+      ) : (
         <Text
           timerInterval={restInterval}
           countsDown={true}
@@ -136,11 +161,13 @@ const BerzerkRestLiveActivityLayout = (
           spacing={6}
           modifiers={[padding({ horizontal: 8, top: 4, bottom: 2 })]}
         >
-          <ProgressView
-            timerInterval={restInterval}
-            countsDown={true}
-            modifiers={[progressViewStyle('linear'), tint(accent), labelsHidden()]}
-          />
+          {!isDimmed ? (
+            <ProgressView
+              timerInterval={restInterval}
+              countsDown={true}
+              modifiers={[progressViewStyle('linear'), tint(accent), labelsHidden()]}
+            />
+          ) : null}
           <HStack alignment="center">
             <Text
               modifiers={[
@@ -152,17 +179,19 @@ const BerzerkRestLiveActivityLayout = (
               {setLabel || workoutTitle}
             </Text>
             <Spacer />
-            <Text
-              date={workoutStartDate}
-              dateStyle="timer"
-              modifiers={[
-                font({ size: 10, weight: 'bold', design: 'rounded' }),
-                monospacedDigit(),
-                foregroundStyle('#99A6BF'),
-                frame({ maxWidth: 56, alignment: 'trailing' }),
-                lineLimit(1),
-              ]}
-            />
+            {!isDimmed ? (
+              <Text
+                date={workoutStartDate}
+                dateStyle="timer"
+                modifiers={[
+                  font({ size: 10, weight: 'bold', design: 'rounded' }),
+                  monospacedDigit(),
+                  foregroundStyle('#99A6BF'),
+                  frame({ maxWidth: 56, alignment: 'trailing' }),
+                  lineLimit(1),
+                ]}
+              />
+            ) : null}
           </HStack>
         </VStack>
       ),
@@ -219,24 +248,39 @@ const BerzerkRestLiveActivityLayout = (
                 {exerciseTitle}
               </Text>
               <Spacer />
-              <Text
-                timerInterval={restInterval}
-                countsDown={true}
-                modifiers={[
-                  font({ size: 22, weight: 'heavy', design: 'rounded' }),
-                  monospacedDigit(),
-                  foregroundStyle(accent),
-                  frame({ maxWidth: 94, alignment: 'trailing' }),
-                  lineLimit(1),
-                ]}
-              />
+              {isDimmed ? (
+                <Text
+                  modifiers={[
+                    font({ size: 14, weight: 'heavy', design: 'rounded' }),
+                    foregroundStyle(accent),
+                    frame({ maxWidth: 94, alignment: 'trailing' }),
+                    lineLimit(1),
+                  ]}
+                >
+                  RESTING
+                </Text>
+              ) : (
+                <Text
+                  timerInterval={restInterval}
+                  countsDown={true}
+                  modifiers={[
+                    font({ size: 22, weight: 'heavy', design: 'rounded' }),
+                    monospacedDigit(),
+                    foregroundStyle(accent),
+                    frame({ maxWidth: 94, alignment: 'trailing' }),
+                    lineLimit(1),
+                  ]}
+                />
+              )}
             </HStack>
 
-            <ProgressView
-              timerInterval={restInterval}
-              countsDown={true}
-              modifiers={[progressViewStyle('linear'), tint(accent), labelsHidden()]}
-            />
+            {!isDimmed ? (
+              <ProgressView
+                timerInterval={restInterval}
+                countsDown={true}
+                modifiers={[progressViewStyle('linear'), tint(accent), labelsHidden()]}
+              />
+            ) : null}
           </VStack>
         </HStack>
       ),
@@ -427,7 +471,19 @@ const BerzerkRestLiveActivityLayout = (
         LIVE
       </Text>
     ),
-    compactTrailing: (
+    compactTrailing: isDimmed ? (
+      <Text
+        modifiers={[
+          font({ size: 10, weight: 'bold', design: 'rounded' }),
+          foregroundStyle('#99A6BF'),
+          frame({ maxWidth: 52, alignment: 'trailing' }),
+          padding({ trailing: 4 }),
+          lineLimit(1),
+        ]}
+      >
+        ON
+      </Text>
+    ) : (
       <Text
         date={workoutStartDate}
         dateStyle="timer"
@@ -478,7 +534,19 @@ const BerzerkRestLiveActivityLayout = (
         </Text>
       </VStack>
     ),
-    expandedTrailing: (
+    expandedTrailing: isDimmed ? (
+      <Text
+        modifiers={[
+          font({ size: 13, weight: 'heavy', design: 'rounded' }),
+          foregroundStyle('#99A6BF'),
+          frame({ maxWidth: 78, alignment: 'trailing' }),
+          padding({ trailing: 8, top: 2 }),
+          lineLimit(1),
+        ]}
+      >
+        ACTIVE
+      </Text>
+    ) : (
       <Text
         date={workoutStartDate}
         dateStyle="timer"
@@ -586,17 +654,30 @@ const BerzerkRestLiveActivityLayout = (
               </Text>
             </VStack>
             <Spacer />
-            <Text
-              date={workoutStartDate}
-              dateStyle="timer"
-              modifiers={[
-                font({ size: 20, weight: 'heavy', design: 'rounded' }),
-                monospacedDigit(),
-                foregroundStyle(accent),
-                frame({ maxWidth: 92, alignment: 'trailing' }),
-                lineLimit(1),
-              ]}
-            />
+            {isDimmed ? (
+              <Text
+                modifiers={[
+                  font({ size: 14, weight: 'heavy', design: 'rounded' }),
+                  foregroundStyle('#99A6BF'),
+                  frame({ maxWidth: 92, alignment: 'trailing' }),
+                  lineLimit(1),
+                ]}
+              >
+                ACTIVE
+              </Text>
+            ) : (
+              <Text
+                date={workoutStartDate}
+                dateStyle="timer"
+                modifiers={[
+                  font({ size: 20, weight: 'heavy', design: 'rounded' }),
+                  monospacedDigit(),
+                  foregroundStyle(accent),
+                  frame({ maxWidth: 92, alignment: 'trailing' }),
+                  lineLimit(1),
+                ]}
+              />
+            )}
           </HStack>
         </VStack>
       </HStack>

@@ -46,6 +46,13 @@ export interface ActiveWorkoutDraft {
   updatedAt: number;
 }
 
+let lastPersistedDraftBody: string | null = null;
+
+function serializeDraftBody(draft: ActiveWorkoutDraft): string {
+  const { updatedAt: _updatedAt, ...rest } = draft;
+  return JSON.stringify(rest);
+}
+
 export async function loadActiveWorkoutDraft(): Promise<ActiveWorkoutDraft | null> {
   try {
     const draft = await SettingsRepository.getJSON<ActiveWorkoutDraft | null>(
@@ -62,6 +69,7 @@ export async function loadActiveWorkoutDraft(): Promise<ActiveWorkoutDraft | nul
     if (!Array.isArray(draft.activeExercises)) {
       return null;
     }
+    lastPersistedDraftBody = serializeDraftBody(draft);
     return draft;
   } catch {
     return null;
@@ -70,13 +78,28 @@ export async function loadActiveWorkoutDraft(): Promise<ActiveWorkoutDraft | nul
 
 export async function saveActiveWorkoutDraft(draft: ActiveWorkoutDraft): Promise<void> {
   try {
+    const body = serializeDraftBody(draft);
+    if (body === lastPersistedDraftBody) return;
     await SettingsRepository.setJSON(ACTIVE_WORKOUT_DRAFT_KEY, draft);
+    lastPersistedDraftBody = body;
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function saveActiveWorkoutDraftAsync(draft: ActiveWorkoutDraft): Promise<void> {
+  try {
+    const body = serializeDraftBody(draft);
+    if (body === lastPersistedDraftBody) return;
+    await SettingsRepository.setJSONAsync(ACTIVE_WORKOUT_DRAFT_KEY, draft);
+    lastPersistedDraftBody = body;
   } catch {
     // non-fatal
   }
 }
 
 export async function clearActiveWorkoutDraft(): Promise<void> {
+  lastPersistedDraftBody = null;
   try {
     await SettingsRepository.remove(ACTIVE_WORKOUT_DRAFT_KEY);
   } catch {

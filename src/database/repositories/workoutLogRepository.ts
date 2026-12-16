@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getDB, WEB_STORAGE_KEYS } from '../db';
+import type { LocalSQLiteDatabase } from '../sqliteClient';
 import { WorkoutLog, SetLog } from '../../types';
 import { addDays, getTodayDateString, getWeekDates, toLocalDateString } from '../../utils/dateUtils';
 import { getGroupName, getGroupStyle } from '../../utils/workoutGroups';
@@ -24,6 +25,45 @@ export interface VolumeStats {
   volumeByGroup: VolumeGroupItem[];
 }
 
+const normalizeSetRow = (s: SetLog): SetLog => ({
+  ...s,
+  isCompleted: Boolean(s.isCompleted),
+  isPr: Boolean(s.isPr),
+});
+
+function attachSetsForLogs(db: LocalSQLiteDatabase, logs: WorkoutLog[]): WorkoutLog[] {
+  if (logs.length === 0) return [];
+  const setsByLogId = new Map<string, SetLog[]>();
+
+  if (logs.length === 1) {
+    const sets = db.getAllSync<SetLog>(
+      `SELECT * FROM set_logs WHERE workoutLogId = ? ORDER BY setNumber ASC;`,
+      [logs[0].id]
+    );
+    setsByLogId.set(logs[0].id, sets.map(normalizeSetRow));
+  } else {
+    const placeholders = logs.map(() => '?').join(', ');
+    const sets = db.getAllSync<SetLog>(
+      `SELECT * FROM set_logs WHERE workoutLogId IN (${placeholders}) ORDER BY setNumber ASC;`,
+      logs.map((l) => l.id)
+    );
+    for (const s of sets) {
+      const normalized = normalizeSetRow(s);
+      const list = setsByLogId.get(normalized.workoutLogId);
+      if (list) {
+        list.push(normalized);
+      } else {
+        setsByLogId.set(normalized.workoutLogId, [normalized]);
+      }
+    }
+  }
+
+  return logs.map((log) => ({
+    ...log,
+    sets: setsByLogId.get(log.id) || [],
+  }));
+}
+
 export const WorkoutLogRepository = {
   getAll: async (): Promise<WorkoutLog[]> => {
     if (Platform.OS === 'web') {
@@ -42,38 +82,72 @@ export const WorkoutLogRepository = {
     if (!db) return [];
 
     const logs = db.getAllSync<WorkoutLog>(`SELECT * FROM workout_logs ORDER BY startTime DESC;`);
-    return logs.map((log) => {
-      const sets = db.getAllSync<SetLog>(
-        `SELECT * FROM set_logs WHERE workoutLogId = ? ORDER BY setNumber ASC;`,
-        [log.id]
-      );
-      return {
-        ...log,
-        sets: sets.map((s) => ({
-          ...s,
-          isCompleted: Boolean(s.isCompleted),
-          isPr: Boolean(s.isPr),
-        })),
-      };
-    });
+    if (logs.length === 0) return [];
+
+    const allSets = db.getAllSync<SetLog>(`SELECT * FROM set_logs ORDER BY setNumber ASC;`);
+    const setsByLogId = new Map<string, SetLog[]>();
+    for (const s of allSets) {
+      const normalized = normalizeSetRow(s);
+      const list = setsByLogId.get(normalized.workoutLogId);
+      if (list) {
+        list.push(normalized);
+      } else {
+        setsByLogId.set(normalized.workoutLogId, [normalized]);
+      }
+    }
+
+    return logs.map((log) => ({
+      ...log,
+      sets: setsByLogId.get(log.id) || [],
+    }));
   },
 
   getById: async (id: string): Promise<WorkoutLog | null> => {
-    const all = await WorkoutLogRepository.getAll();
-    return all.find((l) => l.id === id) || null;
+    if (Platform.OS === 'web') {
+      const all = await WorkoutLogRepository.getAll();
+      return all.find((l) => l.id === id) || null;
+    }
+
+    const db = getDB();
+    if (!db) return null;
+    const log = db.getFirstSync<WorkoutLog>(`SELECT * FROM workout_logs WHERE id = ? LIMIT 1;`, [id]);
+    if (!log) return null;
+    return attachSetsForLogs(db, [log])[0] || null;
   },
 
   getLogsBetween: async (startDateStr: string, endDateStr: string): Promise<WorkoutLog[]> => {
-    const all = await WorkoutLogRepository.getAll();
-    return all.filter((log) => {
+    if (Platform.OS === 'web') {
+      const all = await WorkoutLogRepository.getAll();
+      return all.filter((log) => {
+        const localDay = toLocalDateString(new Date(log.startTime));
+        return localDay >= startDateStr && localDay <= endDateStr;
+      });
+    }
+
+    const db = getDB();
+    if (!db) return [];
+    // Pad by +-1 day in UTC ISO string comparison to account for local timezone offsets safely,
+    // then refine using exact local calendar dates.
+    const paddedStart = addDays(startDateStr, -1);
+    const paddedEnd = `${addDays(endDateStr, 1)}T23:59:59.999Z`;
+    const candidateLogs = db.getAllSync<WorkoutLog>(
+      `SELECT * FROM workout_logs WHERE startTime >= ? AND startTime <= ? ORDER BY startTime DESC;`,
+      [paddedStart, paddedEnd]
+    );
+    const matched = candidateLogs.filter((log) => {
       const localDay = toLocalDateString(new Date(log.startTime));
       return localDay >= startDateStr && localDay <= endDateStr;
     });
+    return attachSetsForLogs(db, matched);
   },
 
   getLogsForDate: async (dateStr: string): Promise<WorkoutLog[]> => {
-    const all = await WorkoutLogRepository.getAll();
-    return all.filter((log) => toLocalDateString(new Date(log.startTime)) === dateStr);
+    if (Platform.OS === 'web') {
+      const all = await WorkoutLogRepository.getAll();
+      return all.filter((log) => toLocalDateString(new Date(log.startTime)) === dateStr);
+    }
+
+    return WorkoutLogRepository.getLogsBetween(dateStr, dateStr);
   },
 
   getLastLogForRoutine: async (
@@ -81,11 +155,28 @@ export const WorkoutLogRepository = {
     excludeLogId?: string
   ): Promise<WorkoutLog | null> => {
     if (!routineId) return null;
-    const all = await WorkoutLogRepository.getAll();
-    const sorted = [...all].sort((a, b) => b.startTime.localeCompare(a.startTime));
-    return (
-      sorted.find((log) => log.routineId === routineId && log.id !== excludeLogId) || null
-    );
+
+    if (Platform.OS === 'web') {
+      const all = await WorkoutLogRepository.getAll();
+      const sorted = [...all].sort((a, b) => b.startTime.localeCompare(a.startTime));
+      return (
+        sorted.find((log) => log.routineId === routineId && log.id !== excludeLogId) || null
+      );
+    }
+
+    const db = getDB();
+    if (!db) return null;
+    const log = excludeLogId
+      ? db.getFirstSync<WorkoutLog>(
+          `SELECT * FROM workout_logs WHERE routineId = ? AND id != ? ORDER BY startTime DESC LIMIT 1;`,
+          [routineId, excludeLogId]
+        )
+      : db.getFirstSync<WorkoutLog>(
+          `SELECT * FROM workout_logs WHERE routineId = ? ORDER BY startTime DESC LIMIT 1;`,
+          [routineId]
+        );
+    if (!log) return null;
+    return attachSetsForLogs(db, [log])[0] || null;
   },
 
   save: async (

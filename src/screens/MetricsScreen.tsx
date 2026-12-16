@@ -32,7 +32,6 @@ import { Button } from '../components/Button';
 import { ChartLine } from '../components/ChartLine';
 import { KeyboardDoneBar, useKeyboardHeight } from '../components/KeyboardDoneBar';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
-import { GlassSurface } from '../components/GlassSurface';
 import { BodyMetricRepository } from '../database/repositories/bodyMetricRepository';
 import { PRRepository } from '../database/repositories/prRepository';
 import { WorkoutLogRepository, VolumeStats } from '../database/repositories/workoutLogRepository';
@@ -189,20 +188,7 @@ export const MetricsScreen: React.FC = () => {
               onPress={() => setActiveTile('weight')}
               activeOpacity={0.82}
             >
-              <GlassSurface
-                borderRadius={20}
-                blurIntensity={isLight ? 56 : 48}
-                tintColor={
-                  activeTile === 'weight'
-                    ? isLight
-                      ? 'rgba(255, 255, 255, 0.66)'
-                      : 'rgba(32, 36, 48, 0.62)'
-                    : isLight
-                    ? 'rgba(255, 255, 255, 0.44)'
-                    : 'rgba(22, 25, 34, 0.42)'
-                }
-                style={[styles.tile, activeTile === 'weight' && styles.tileActive]}
-              >
+              <View style={[styles.tile, activeTile === 'weight' && styles.tileActive]}>
                 <View style={styles.tileTop}>
                   <Text style={styles.tileLabel}>BODYWEIGHT</Text>
                   <View style={[styles.tileIconBox, { backgroundColor: Colors.inputBg }]}>
@@ -217,7 +203,7 @@ export const MetricsScreen: React.FC = () => {
                     {currentRolling > 0 ? `7d avg · ${currentRolling} kg` : 'Tap + to log weight'}
                   </Text>
                 </View>
-              </GlassSurface>
+              </View>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -225,20 +211,7 @@ export const MetricsScreen: React.FC = () => {
               onPress={() => setActiveTile('prs')}
               activeOpacity={0.82}
             >
-              <GlassSurface
-                borderRadius={20}
-                blurIntensity={isLight ? 56 : 48}
-                tintColor={
-                  activeTile === 'prs'
-                    ? isLight
-                      ? 'rgba(255, 255, 255, 0.66)'
-                      : 'rgba(32, 36, 48, 0.62)'
-                    : isLight
-                    ? 'rgba(255, 255, 255, 0.44)'
-                    : 'rgba(22, 25, 34, 0.42)'
-                }
-                style={[styles.tile, activeTile === 'prs' && styles.tileActive]}
-              >
+              <View style={[styles.tile, activeTile === 'prs' && styles.tileActive]}>
                 <View style={styles.tileTop}>
                   <Text style={styles.tileLabel}>RECORDS</Text>
                   <View style={[styles.tileIconBox, { backgroundColor: Colors.goldGlow }]}>
@@ -253,7 +226,7 @@ export const MetricsScreen: React.FC = () => {
                     {latestPr ? `${latestPr.exerciseName} · ${latestPr.value} kg` : 'No PRs logged yet'}
                   </Text>
                 </View>
-              </GlassSurface>
+              </View>
             </TouchableOpacity>
           </View>
 
@@ -264,20 +237,7 @@ export const MetricsScreen: React.FC = () => {
               onPress={() => setActiveTile('volume')}
               activeOpacity={0.82}
             >
-              <GlassSurface
-                borderRadius={20}
-                blurIntensity={isLight ? 56 : 48}
-                tintColor={
-                  activeTile === 'volume'
-                    ? isLight
-                      ? 'rgba(255, 255, 255, 0.66)'
-                      : 'rgba(32, 36, 48, 0.62)'
-                    : isLight
-                    ? 'rgba(255, 255, 255, 0.44)'
-                    : 'rgba(22, 25, 34, 0.42)'
-                }
-                style={[styles.tile, activeTile === 'volume' && styles.tileActive]}
-              >
+              <View style={[styles.tile, activeTile === 'volume' && styles.tileActive]}>
                 <View style={styles.tileTop}>
                   <Text style={styles.tileLabel}>VOLUME</Text>
                   <View style={[styles.tileIconBox, { backgroundColor: Colors.primarySoft }]}>
@@ -304,7 +264,7 @@ export const MetricsScreen: React.FC = () => {
                     </Text>
                   )}
                 </View>
-              </GlassSurface>
+              </View>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -312,20 +272,7 @@ export const MetricsScreen: React.FC = () => {
               onPress={() => setActiveTile('splits')}
               activeOpacity={0.82}
             >
-              <GlassSurface
-                borderRadius={20}
-                blurIntensity={isLight ? 56 : 48}
-                tintColor={
-                  activeTile === 'splits'
-                    ? isLight
-                      ? 'rgba(255, 255, 255, 0.66)'
-                      : 'rgba(32, 36, 48, 0.62)'
-                    : isLight
-                    ? 'rgba(255, 255, 255, 0.44)'
-                    : 'rgba(22, 25, 34, 0.42)'
-                }
-                style={[styles.tile, activeTile === 'splits' && styles.tileActive]}
-              >
+              <View style={[styles.tile, activeTile === 'splits' && styles.tileActive]}>
                 <View style={styles.tileTop}>
                   <Text style={styles.tileLabel}>SPLITS</Text>
                   <View style={[styles.tileIconBox, { backgroundColor: Colors.accentSoft }]}>
@@ -342,7 +289,7 @@ export const MetricsScreen: React.FC = () => {
                     {topSplit ? ` · ${topSplit.group}` : ''}
                   </Text>
                 </View>
-              </GlassSurface>
+              </View>
             </TouchableOpacity>
           </View>
         </View>
@@ -753,7 +700,7 @@ const createStyles = (Colors: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'space-between',
       backgroundColor: Colors.card,
-      borderRadius: 12,
+      borderRadius: 4,
       borderWidth: 1,
       borderColor: Colors.cardBorder,
       paddingHorizontal: 14,
@@ -877,7 +824,9 @@ const createStyles = (Colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: Colors.inputBg,
-      borderRadius: 14,
+      borderRadius: 4,
+      borderWidth: 1,
+      borderColor: Colors.cardBorder,
       paddingVertical: 12,
       paddingHorizontal: 8,
       marginBottom: 14,
@@ -1110,7 +1059,7 @@ const createStyles = (Colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: Colors.inputBg,
-      borderRadius: 12,
+      borderRadius: 4,
       borderWidth: 1,
       borderColor: Colors.inputBorder,
       paddingHorizontal: 14,

@@ -3,6 +3,7 @@ import { isRunningInExpoGo, requireOptionalNativeModule } from 'expo';
 import { SettingsRepository } from '../database/repositories/settingsRepository';
 import {
   DEFAULT_PALETTE_ID,
+  getActiveThemeMeta,
   getPaletteById,
   PaletteId,
 } from '../theme/palettes';
@@ -18,6 +19,8 @@ const ACTIVE_WORKOUT_DEEP_LINK = 'berzerk://active-workout';
 // Monotonic sequence guard so endRestLiveActivity() cancels any in-flight async
 // syncWorkoutLiveActivity() and prevents zombie Dynamic Island pills after finishing.
 let liveActivitySeq = 0;
+let cachedMode: LiveActivityMode | null = null;
+let lastPushedKey: string | null = null;
 
 function canUseLiveActivities(): boolean {
   if (Platform.OS !== 'ios') return false;
@@ -25,10 +28,16 @@ function canUseLiveActivities(): boolean {
   return Boolean(requireOptionalNativeModule('ExpoWidgets'));
 }
 
+export function invalidateLiveActivityModeCache(mode?: LiveActivityMode): void {
+  cachedMode = mode ?? null;
+}
+
 export async function getLiveActivityMode(): Promise<LiveActivityMode> {
+  if (cachedMode) return cachedMode;
   try {
     const raw = await SettingsRepository.get(LIVE_ACTIVITY_MODE_KEY);
     if (raw === 'whole' || raw === 'rest' || raw === 'off') {
+      cachedMode = raw;
       return raw;
     }
   } catch {
@@ -43,8 +52,13 @@ async function resolveLiveActivityTheme(): Promise<{
   secondaryHex: string;
 }> {
   try {
-    const saved = await SettingsRepository.get('theme.paletteId');
-    const palette = getPaletteById((saved as PaletteId) || DEFAULT_PALETTE_ID);
+    const meta = getActiveThemeMeta();
+    const paletteId =
+      meta.paletteId !== DEFAULT_PALETTE_ID
+        ? meta.paletteId
+        : ((await SettingsRepository.get('theme.paletteId')) as PaletteId | null) ||
+          DEFAULT_PALETTE_ID;
+    const palette = getPaletteById(paletteId);
     return {
       accentHex: palette.dark.primary,
       bgHex: palette.dark.background,
@@ -61,6 +75,7 @@ async function resolveLiveActivityTheme(): Promise<{
 
 export async function endRestLiveActivity(): Promise<void> {
   liveActivitySeq += 1;
+  lastPushedKey = null;
   if (!canUseLiveActivities()) return;
 
   try {
@@ -112,23 +127,50 @@ export async function syncWorkoutLiveActivity(
 
     // Set staleDate to exact restEndsAtMs when resting so iOS flips environment.isStale
     // right at 0:00 (showing READY // NEXT SET instead of a stuck timer while backgrounded).
+    // When not resting, anchor staleDate to workoutStartedAtMs + 2.5h so repeated updates don't
+    // keep pushing zombie TTL outward.
     const staleDate =
       cleanProps.isResting && cleanProps.restEndsAtMs > Date.now()
         ? new Date(cleanProps.restEndsAtMs)
-        : new Date(Date.now() + 2.5 * 60 * 60 * 1000);
+        : new Date(
+            Math.max(
+              Date.now() + 15 * 60 * 1000,
+              cleanProps.workoutStartedAtMs + 2.5 * 60 * 60 * 1000
+            )
+          );
 
     const { BerzerkRestLiveActivity } = require('./BerzerkRestLiveActivity') as typeof import('./BerzerkRestLiveActivity');
     const instances = BerzerkRestLiveActivity.getInstances();
     if (mySeq !== liveActivitySeq) return;
 
     if (instances.length > 0) {
-      await instances[0].update(cleanProps, staleDate);
+      const primary = instances[0];
+      const primaryId = typeof primary.getId === 'function' ? primary.getId() : 'default';
+      const pushKey = JSON.stringify({
+        id: primaryId,
+        cleanProps,
+        staleMs: staleDate.getTime(),
+      });
+
+      if (instances.length === 1 && pushKey === lastPushedKey) {
+        return;
+      }
+
+      await primary.update(cleanProps, staleDate);
+      lastPushedKey = pushKey;
       // Clean up any duplicate stray instances if present
       for (let i = 1; i < instances.length; i++) {
         await instances[i].end('immediate');
       }
     } else {
-      BerzerkRestLiveActivity.start(cleanProps, ACTIVE_WORKOUT_DEEP_LINK, staleDate);
+      const created = BerzerkRestLiveActivity.start(cleanProps, ACTIVE_WORKOUT_DEEP_LINK, staleDate);
+      const createdId =
+        created && typeof created.getId === 'function' ? created.getId() : 'default';
+      lastPushedKey = JSON.stringify({
+        id: createdId,
+        cleanProps,
+        staleMs: staleDate.getTime(),
+      });
     }
   } catch {
     // Never interrupt workout logging if ActivityKit rejects (e.g., disabled in iOS Settings).

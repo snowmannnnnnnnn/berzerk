@@ -34,7 +34,6 @@ import { getNestedRadius } from '../theme/radius';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
-import { GlassSurface, GlassGroup } from '../components/GlassSurface';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { ElapsedClockText } from '../components/LiveClockText';
 import { KeyboardDoneBar, useKeyboardHeight } from '../components/KeyboardDoneBar';
@@ -61,11 +60,14 @@ import {
   clearActiveWorkoutDraft,
   loadActiveWorkoutDraft,
   saveActiveWorkoutDraft,
+  saveActiveWorkoutDraftAsync,
 } from '../utils/activeWorkoutDraft';
 import {
   cancelRestEndNotification,
+  primeRestNotificationPermission,
   scheduleRestEndNotification,
 } from '../utils/notifications';
+import { subscribeForegroundTick } from '../utils/foregroundTicker';
 import { filterAndRankExercises } from '../utils/exerciseSearch';
 import { syncBerzerkWidgets } from '../widgets/syncWidgets';
 import { endRestLiveActivity, syncWorkoutLiveActivity } from '../widgets/liveActivityManager';
@@ -129,45 +131,26 @@ const TopRestButton: React.FC<TopRestButtonProps> = React.memo(
     const [remaining, setRemaining] = useState<number | null>(() => computeRem(restEndsAt));
 
     useEffect(() => {
-      setRemaining(computeRem(restEndsAt));
-      if (restEndsAt === null) return;
+      const initial = computeRem(restEndsAt);
+      setRemaining(initial);
+      if (restEndsAt === null || initial === 0) return;
 
-      let intervalId: ReturnType<typeof setInterval> | null = null;
+      let unsub: (() => void) | null = null;
       const tick = () => {
         const next = computeRem(restEndsAt);
-        setRemaining(next);
-        if (next === 0 && intervalId) {
-          clearInterval(intervalId);
-          intervalId = null;
+        setRemaining((prev) => (prev === next ? prev : next));
+        if (next === 0 && unsub) {
+          unsub();
+          unsub = null;
         }
       };
 
-      const startIfActive = () => {
-        if (intervalId) {
-          clearInterval(intervalId);
-          intervalId = null;
-        }
-        if (AppState.currentState !== 'active') return;
-        const cur = computeRem(restEndsAt);
-        setRemaining(cur);
-        if (cur !== null && cur > 0) {
-          intervalId = setInterval(tick, 1000);
-        }
-      };
-
-      startIfActive();
-      const sub = AppState.addEventListener('change', (state) => {
-        if (state === 'active') {
-          startIfActive();
-        } else if (intervalId) {
-          clearInterval(intervalId);
-          intervalId = null;
-        }
-      });
-
+      unsub = subscribeForegroundTick(tick);
       return () => {
-        sub.remove();
-        if (intervalId) clearInterval(intervalId);
+        if (unsub) {
+          unsub();
+          unsub = null;
+        }
       };
     }, [restEndsAt]);
 
@@ -181,6 +164,224 @@ const TopRestButton: React.FC<TopRestButtonProps> = React.memo(
         <Timer size={17} color={iconColor} />
         {isLive ? <Text style={textStyle}>{formatCountdown(remaining)}</Text> : null}
       </TouchableOpacity>
+    );
+  }
+);
+
+interface ExerciseCardProps {
+  exItem: ActiveExerciseItem;
+  exIdx: number;
+  restEndsAt: number | null;
+  restTotal: number;
+  justPasted: boolean;
+  colors: ThemeColors;
+  styles: ReturnType<typeof createStyles>;
+  onStartRest: (exIdx: number) => void;
+  onAdjustRest: (deltaSec: number) => void;
+  onStopRest: () => void;
+  onChangeRestDuration: (exIdx: number, sec: number) => void;
+  onPastePrevious: (exIdx: number) => void;
+  onOpenNotes: (title: string, notes: string) => void;
+  onOpenSwap: (exIdx: number) => void;
+  onUpdateSetField: (exIdx: number, setIdx: number, field: 'reps' | 'weight', val: string) => void;
+  onAddSet: (exIdx: number) => void;
+  onRemoveSet: (exIdx: number, setIdx: number) => void;
+}
+
+const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(
+  ({
+    exItem,
+    exIdx,
+    restEndsAt,
+    restTotal,
+    justPasted,
+    colors: Colors,
+    styles,
+    onStartRest,
+    onAdjustRest,
+    onStopRest,
+    onChangeRestDuration,
+    onPastePrevious,
+    onOpenNotes,
+    onOpenSwap,
+    onUpdateSetField,
+    onAddSet,
+    onRemoveSet,
+  }) => {
+    const noteBody = useMemo(
+      () => [exItem.notes, exItem.exercise.instructions].filter(Boolean).join('\n\n'),
+      [exItem.notes, exItem.exercise.instructions]
+    );
+    const hasPrevious = useMemo(
+      () => exItem.sets.some((s) => s.previousReps !== undefined && s.previousReps > 0),
+      [exItem.sets]
+    );
+
+    const { exVolume, prevExVolume } = useMemo(() => {
+      let vol = 0;
+      let prevVol = 0;
+      for (const s of exItem.sets) {
+        const reps = parseInt(s.reps, 10) || 0;
+        const weight = parseFloat(s.weight) || 0;
+        if (reps > 0 && weight > 0) {
+          vol += calculateSetVolume(weight, reps);
+        }
+        if (s.previousReps && s.previousReps > 0 && s.previousWeight && s.previousWeight > 0) {
+          prevVol += calculateSetVolume(s.previousWeight, s.previousReps);
+        }
+      }
+      return { exVolume: vol, prevExVolume: prevVol };
+    }, [exItem.sets]);
+
+    const volDelta = Math.round(exVolume - prevExVolume);
+    const handleStart = useCallback(() => onStartRest(exIdx), [onStartRest, exIdx]);
+    const handleChangeDur = useCallback(
+      (sec: number) => onChangeRestDuration(exIdx, sec),
+      [onChangeRestDuration, exIdx]
+    );
+
+    return (
+      <Card style={styles.exerciseCard}>
+        {/* Exercise Header */}
+        <View style={styles.exerciseHeader}>
+          <View style={styles.exTitleContainer}>
+            <Text style={styles.exNameText}>{exItem.exercise.name}</Text>
+            {exItem.model && !/^\d+\s*sets?/i.test(exItem.model.trim()) ? (
+              <Text style={styles.exMetaLine}>{exItem.model.toUpperCase()}</Text>
+            ) : null}
+            <Text style={styles.exCategoryText}>
+              {exItem.exercise.category} • {exItem.exercise.equipment}
+            </Text>
+            <View style={styles.exVolumeRow}>
+              <Text style={styles.exVolumeText}>Vol: {formatVolume(exVolume)}</Text>
+              {exVolume > 0 && prevExVolume > 0 ? (
+                <Text
+                  style={[
+                    styles.exVolumeDelta,
+                    volDelta >= 0 ? styles.exVolumeDeltaPos : styles.exVolumeDeltaNeg,
+                  ]}
+                >
+                  ({volDelta >= 0 ? `+${volDelta}` : volDelta} kg)
+                </Text>
+              ) : prevExVolume > 0 ? (
+                <Text style={styles.exVolumePrev}>Prev: {formatVolume(prevExVolume)}</Text>
+              ) : null}
+            </View>
+          </View>
+
+          <View style={styles.exHeaderRightCol}>
+            <View style={styles.exHeaderActions}>
+              <TouchableOpacity
+                style={[
+                  styles.iconActionBtn,
+                  !hasPrevious && styles.iconActionBtnDisabled,
+                  justPasted && styles.iconActionBtnSuccess,
+                ]}
+                disabled={!hasPrevious}
+                onPress={() => onPastePrevious(exIdx)}
+                accessibilityLabel="Paste previous workout numbers"
+              >
+                {justPasted ? (
+                  <Check size={16} color={Colors.success} />
+                ) : (
+                  <ClipboardPaste
+                    size={16}
+                    color={hasPrevious ? Colors.primary : Colors.textDisabled}
+                  />
+                )}
+              </TouchableOpacity>
+
+              {noteBody ? (
+                <TouchableOpacity
+                  style={styles.iconActionBtn}
+                  onPress={() => onOpenNotes(exItem.exercise.name, noteBody)}
+                >
+                  <FileText size={16} color={Colors.sky} />
+                </TouchableOpacity>
+              ) : null}
+
+              <TouchableOpacity
+                style={styles.iconActionBtn}
+                onPress={() => onOpenSwap(exIdx)}
+              >
+                <RefreshCw size={15} color={Colors.primary} />
+              </TouchableOpacity>
+            </View>
+            {!hasPrevious ? (
+              <Text style={styles.disabledActionHint}>No prev log yet</Text>
+            ) : null}
+          </View>
+        </View>
+
+        {/* Trainerize-style Per-Exercise Rest Bar */}
+        <RestBar
+          restSeconds={exItem.restSeconds}
+          restEndsAt={restEndsAt}
+          total={restTotal}
+          onStart={handleStart}
+          onAdjust={onAdjustRest}
+          onStop={onStopRest}
+          onChangeDuration={handleChangeDur}
+        />
+
+        {/* Set Table Headers: Set | Previous | Reps | Kg */}
+        <View style={styles.tableHeaderRow}>
+          <Text style={[styles.colHeader, styles.colSet]}>SET</Text>
+          <Text style={[styles.colHeader, styles.colPrev]}>PREVIOUS</Text>
+          <Text style={[styles.colHeader, styles.colReps]}>REPS</Text>
+          <Text style={[styles.colHeader, styles.colKg]}>KG</Text>
+        </View>
+
+        {/* Spacious Working Set Rows (Swipe left to delete) */}
+        <View style={styles.setsContainer}>
+          {exItem.sets.map((set, setIdx) => (
+            <SwipeableSetRow
+              key={set.id}
+              canDelete={exItem.sets.length > 1}
+              onDelete={() => onRemoveSet(exIdx, setIdx)}
+            >
+              <View style={styles.setRow}>
+                <Text style={styles.setNumText}>{set.setNumber}</Text>
+
+                <Text style={styles.prevText}>
+                  {set.previousReps
+                    ? `${set.previousReps} × ${set.previousWeight ?? 0} kg`
+                    : '—'}
+                </Text>
+
+                <TextInput
+                  style={styles.numericInput}
+                  keyboardType="number-pad"
+                  placeholder={set.targetRepsLabel}
+                  placeholderTextColor={Colors.textMuted}
+                  value={set.reps}
+                  onChangeText={(val) => onUpdateSetField(exIdx, setIdx, 'reps', val)}
+                />
+
+                <TextInput
+                  style={styles.numericInput}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  placeholderTextColor={Colors.textMuted}
+                  value={set.weight}
+                  onChangeText={(val) => onUpdateSetField(exIdx, setIdx, 'weight', val)}
+                />
+              </View>
+            </SwipeableSetRow>
+          ))}
+        </View>
+
+        {/* Exercise Footer Actions */}
+        <View style={styles.exActionRow}>
+          <TouchableOpacity style={styles.addSetBtn} onPress={() => onAddSet(exIdx)}>
+            <Plus size={15} color={Colors.primary} />
+            <Text style={styles.addSetText}>Add new set</Text>
+          </TouchableOpacity>
+          {exItem.sets.length > 1 ? (
+            <Text style={styles.swipeDeleteHint}>Swipe set left to remove</Text>
+          ) : null}
+        </View>
+      </Card>
     );
   }
 );
@@ -225,6 +426,9 @@ export const ActiveWorkoutScreen: React.FC = () => {
   // Swipe-to-delete Undo Toast
   const [pendingUndo, setPendingUndo] = useState<PendingSetUndo | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pasteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftDirtyRef = useRef(false);
+  const prevAppStateRef = useRef(AppState.currentState);
 
   // Tools & Modals (lazy-loaded exercise catalog for battery efficiency)
   const [plateCalcVisible, setPlateCalcVisible] = useState(false);
@@ -269,6 +473,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
   useEffect(() => {
     return () => {
       if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+      if (pasteTimerRef.current) clearTimeout(pasteTimerRef.current);
     };
   }, []);
 
@@ -286,9 +491,10 @@ export const ActiveWorkoutScreen: React.FC = () => {
       }
     ) => {
       if (finishedOrDiscardedRef.current) return;
-      const exList = overrides?.exercises ?? activeExercises;
-      const wName = overrides?.workoutName ?? workoutName;
-      const wStart = overrides?.startedAtMs ?? startedAtMs;
+      const snapshot = latestDraftRef.current;
+      const exList = overrides?.exercises ?? snapshot?.activeExercises ?? [];
+      const wName = overrides?.workoutName ?? snapshot?.workoutName ?? 'Freestyle Lift';
+      const wStart = overrides?.startedAtMs ?? snapshot?.startedAtMs ?? Date.now();
       const targetEx =
         (restState ? exList[restState.exIndex] : undefined) ??
         exList.find((ex) => ex.sets.some((s) => !(parseInt(s.reps, 10) > 0))) ??
@@ -318,8 +524,13 @@ export const ActiveWorkoutScreen: React.FC = () => {
         workoutStartedAtMs: wStart,
       }).catch(() => {});
     },
-    [activeExercises, workoutName, startedAtMs]
+    []
   );
+
+  const activeRestRef = useRef<ActiveRestState | null>(null);
+  activeRestRef.current = activeRest;
+  const pushLiveActivityRef = useRef(pushLiveActivity);
+  pushLiveActivityRef.current = pushLiveActivity;
 
   // One-shot foreground rest-end alarm (zero polling/re-renders on ActiveWorkoutScreen)
   useEffect(() => {
@@ -331,7 +542,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
       if (vibratedForEndsAtRef.current === activeRest.endsAt) return;
       vibratedForEndsAtRef.current = activeRest.endsAt;
       cancelRestEndNotification().catch(() => {});
-      pushLiveActivity(null);
+      pushLiveActivityRef.current(null);
       if (AppState.currentState === 'active' && Platform.OS !== 'web') {
         Vibration.vibrate([0, 450, 180, 450]);
       }
@@ -365,35 +576,43 @@ export const ActiveWorkoutScreen: React.FC = () => {
       sub.remove();
       if (timeoutId) clearTimeout(timeoutId);
     };
-  }, [activeRest, pushLiveActivity]);
+  }, [activeRest]);
 
   // Foreground/Background lifecycle:
-  // - Background: flush workout draft & schedule OS rest alert ONLY if a rest timer is actively counting down
-  // - Foreground: cancel any pending OS rest alert (avoiding frequent-notification battery churn)
-  //   and sync Live Activity if rest expired while suspended
-  const activeRestRef = useRef<ActiveRestState | null>(null);
-  activeRestRef.current = activeRest;
-  const pushLiveActivityRef = useRef(pushLiveActivity);
-  pushLiveActivityRef.current = pushLiveActivity;
-
+  // - Leaving 'active': flush dirty draft once synchronously (prevents double-flush on inactive -> background)
+  // - Entering 'background': schedule OS rest alert ONLY if a rest timer is actively counting down
+  // - Returning to 'active': cancel any pending OS rest alert
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
+      const prevState = prevAppStateRef.current;
+      prevAppStateRef.current = nextState;
+
+      if (prevState !== 'active' && nextState === 'active') {
         cancelRestEndNotification().catch(() => {});
-        const curRest = activeRestRef.current;
-        if (curRest && Date.now() >= curRest.endsAt) {
-          pushLiveActivityRef.current(null);
-        }
-      } else if (
+        return;
+      }
+
+      if (
+        prevState === 'active' &&
         (nextState === 'background' || nextState === 'inactive') &&
         draftHydratedRef.current &&
         !finishedOrDiscardedRef.current &&
+        draftDirtyRef.current &&
         latestDraftRef.current
       ) {
+        draftDirtyRef.current = false;
         saveActiveWorkoutDraft({
           ...latestDraftRef.current,
           updatedAt: Date.now(),
         });
+      }
+
+      if (
+        nextState === 'background' &&
+        draftHydratedRef.current &&
+        !finishedOrDiscardedRef.current &&
+        latestDraftRef.current
+      ) {
         const curRest = activeRestRef.current;
         if (curRest && curRest.endsAt > Date.now() + 2000) {
           const exName = latestDraftRef.current.activeExercises[curRest.exIndex]?.exercise.name;
@@ -406,19 +625,20 @@ export const ActiveWorkoutScreen: React.FC = () => {
     return () => sub.remove();
   }, []);
 
-  // Debounced auto-save of in-progress workout draft
+  // Debounced async auto-save of dirty in-progress workout draft
   useEffect(() => {
-    if (!draftHydratedRef.current || finishedOrDiscardedRef.current) return;
+    if (!draftHydratedRef.current || finishedOrDiscardedRef.current || !draftDirtyRef.current) return;
     if (activeExercises.length === 0 && !activeRoutineId && !activeWorkoutLogId) return;
 
     const timer = setTimeout(() => {
-      if (latestDraftRef.current && !finishedOrDiscardedRef.current) {
-        saveActiveWorkoutDraft({
+      if (latestDraftRef.current && !finishedOrDiscardedRef.current && draftDirtyRef.current) {
+        draftDirtyRef.current = false;
+        saveActiveWorkoutDraftAsync({
           ...latestDraftRef.current,
           updatedAt: Date.now(),
         });
       }
-    }, 350);
+    }, 1500);
 
     return () => clearTimeout(timer);
   }, [activeExercises, activeRest, workoutName, hasSessionEdits, activeRoutineId, activeWorkoutLogId]);
@@ -463,6 +683,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
     const validRest =
       draft.activeRest && draft.activeRest.endsAt > Date.now() ? draft.activeRest : null;
     setActiveRest(validRest);
+    draftDirtyRef.current = false;
     draftHydratedRef.current = true;
     pushLiveActivity(validRest, {
       workoutName: draft.workoutName,
@@ -558,6 +779,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
           });
         }
         setActiveExercises(loadedItems);
+        draftDirtyRef.current = false;
         draftHydratedRef.current = true;
         pushLiveActivity(null, {
           workoutName: routine.name,
@@ -613,6 +835,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
           };
         });
         setActiveExercises(loadedItems);
+        draftDirtyRef.current = false;
         draftHydratedRef.current = true;
         pushLiveActivity(null, {
           workoutName: log.name,
@@ -622,6 +845,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
         return;
       }
     }
+    draftDirtyRef.current = false;
     draftHydratedRef.current = true;
     pushLiveActivity(null, {
       workoutName: 'Freestyle Lift',
@@ -683,6 +907,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
   const handleKeepRunningAndExit = async () => {
     setLeaveModalVisible(false);
     if (latestDraftRef.current) {
+      draftDirtyRef.current = false;
       await saveActiveWorkoutDraft({
         ...latestDraftRef.current,
         updatedAt: Date.now(),
@@ -698,6 +923,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
 
   const handleDiscardAndExit = async () => {
     finishedOrDiscardedRef.current = true;
+    draftDirtyRef.current = false;
     setLeaveModalVisible(false);
     clearPendingUndo();
     await clearActiveWorkoutDraft();
@@ -707,8 +933,9 @@ export const ActiveWorkoutScreen: React.FC = () => {
   };
 
   // Shared rest timer helpers (OS notifications are scheduled only when app backgrounds)
-  const startRest = (exIndex: number, secondsOverride?: number) => {
-    const duration = secondsOverride ?? activeExercises[exIndex]?.restSeconds ?? 90;
+  const startRest = useCallback((exIndex: number, secondsOverride?: number) => {
+    const exList = latestDraftRef.current?.activeExercises ?? [];
+    const duration = secondsOverride ?? exList[exIndex]?.restSeconds ?? 90;
     const now = Date.now();
     const endsAt = now + duration * 1000;
     const nextRest: ActiveRestState = {
@@ -717,121 +944,174 @@ export const ActiveWorkoutScreen: React.FC = () => {
       total: duration,
     };
     vibratedForEndsAtRef.current = null;
+    draftDirtyRef.current = true;
     setActiveRest(nextRest);
     if (AppState.currentState !== 'active') {
-      scheduleRestEndNotification(endsAt, activeExercises[exIndex]?.exercise.name).catch(() => {});
+      scheduleRestEndNotification(endsAt, exList[exIndex]?.exercise.name).catch(() => {});
     } else {
       cancelRestEndNotification().catch(() => {});
+      primeRestNotificationPermission().catch(() => {});
     }
-    pushLiveActivity(nextRest);
-  };
+    pushLiveActivityRef.current(nextRest);
+  }, []);
 
-  const adjustRest = (deltaSec: number) => {
-    if (!activeRest) return;
+  const adjustRest = useCallback((deltaSec: number) => {
+    const curRest = activeRestRef.current;
+    if (!curRest) return;
+    const exList = latestDraftRef.current?.activeExercises ?? [];
     const now = Date.now();
-    const currentRem = Math.max(0, Math.ceil((activeRest.endsAt - now) / 1000));
+    const currentRem = Math.max(0, Math.ceil((curRest.endsAt - now) / 1000));
     const nextRem = Math.max(5, currentRem + deltaSec);
     const nextEndsAt = now + nextRem * 1000;
     const nextRest: ActiveRestState = {
-      ...activeRest,
+      ...curRest,
       endsAt: nextEndsAt,
-      total: Math.max(activeRest.total, nextRem),
+      total: Math.max(curRest.total, nextRem),
     };
     vibratedForEndsAtRef.current = null;
+    draftDirtyRef.current = true;
     setActiveRest(nextRest);
     if (AppState.currentState !== 'active') {
       scheduleRestEndNotification(
         nextEndsAt,
-        activeExercises[activeRest.exIndex]?.exercise.name
+        exList[curRest.exIndex]?.exercise.name
       ).catch(() => {});
     } else {
       cancelRestEndNotification().catch(() => {});
     }
-    pushLiveActivity(nextRest);
-  };
+    pushLiveActivityRef.current(nextRest);
+  }, []);
 
-  const stopRest = () => {
+  const stopRest = useCallback(() => {
     vibratedForEndsAtRef.current = null;
+    draftDirtyRef.current = true;
     setActiveRest(null);
     cancelRestEndNotification().catch(() => {});
-    pushLiveActivity(null);
-  };
+    pushLiveActivityRef.current(null);
+  }, []);
 
-  const handleChangeRestDuration = async (exIndex: number, newSeconds: number) => {
+  const handleChangeRestDuration = useCallback(async (exIndex: number, newSeconds: number) => {
     const clean = Math.max(15, Math.round(newSeconds));
-    const updated = [...activeExercises];
-    const item = updated[exIndex];
-    if (!item) return;
-    item.restSeconds = clean;
-    setActiveExercises(updated);
+    let routineExerciseId: string | undefined;
+    draftDirtyRef.current = true;
+    setActiveExercises((prev) => {
+      const item = prev[exIndex];
+      if (!item) return prev;
+      routineExerciseId = item.routineExerciseId;
+      const next = [...prev];
+      next[exIndex] = { ...item, restSeconds: clean };
+      return next;
+    });
 
-    if (item.routineExerciseId) {
-      await RoutineRepository.updateRestSeconds(item.routineExerciseId, clean);
+    if (routineExerciseId) {
+      await RoutineRepository.updateRestSeconds(routineExerciseId, clean);
     }
-  };
+  }, []);
 
-  const handlePastePrevious = (exIndex: number) => {
-    const updated = [...activeExercises];
-    const exItem = updated[exIndex];
-    let anyPasted = false;
+  const handlePastePrevious = useCallback(
+    (exIndex: number) => {
+      let anyPasted = false;
+      setActiveExercises((prev) => {
+        const exItem = prev[exIndex];
+        if (!exItem) return prev;
+        const nextSets = exItem.sets.map((s) => {
+          if (s.previousReps !== undefined && s.previousReps > 0) {
+            anyPasted = true;
+            const w = s.previousWeight ?? 0;
+            const scaledW =
+              activeDeload && w > 0 ? Math.round(w * activeDeload.weightMultiplier * 2) / 2 : w;
+            return {
+              ...s,
+              reps: String(s.previousReps),
+              weight: scaledW > 0 ? String(scaledW) : s.weight,
+            };
+          }
+          return s;
+        });
+        if (!anyPasted) return prev;
+        draftDirtyRef.current = true;
+        const next = [...prev];
+        next[exIndex] = { ...exItem, sets: nextSets };
+        return next;
+      });
 
-    exItem.sets = exItem.sets.map((s) => {
-      if (s.previousReps !== undefined && s.previousReps > 0) {
-        anyPasted = true;
-        const w = s.previousWeight ?? 0;
-        const scaledW =
-          activeDeload && w > 0 ? Math.round(w * activeDeload.weightMultiplier * 2) / 2 : w;
-        return {
-          ...s,
-          reps: String(s.previousReps),
-          weight: scaledW > 0 ? String(scaledW) : s.weight,
-        };
+      if (anyPasted) {
+        setPastedExerciseIndex(exIndex);
+        if (pasteTimerRef.current) clearTimeout(pasteTimerRef.current);
+        pasteTimerRef.current = setTimeout(() => {
+          pasteTimerRef.current = null;
+          setPastedExerciseIndex((prev) => (prev === exIndex ? null : prev));
+        }, 1500);
       }
-      return s;
-    });
+    },
+    [activeDeload]
+  );
 
-    if (anyPasted) {
-      setActiveExercises(updated);
-      setPastedExerciseIndex(exIndex);
-      setTimeout(() => {
-        setPastedExerciseIndex((prev) => (prev === exIndex ? null : prev));
-      }, 1500);
-    }
-  };
+  const handleUpdateSetField = useCallback(
+    (exIdx: number, setIdx: number, field: 'reps' | 'weight', val: string) => {
+      draftDirtyRef.current = true;
+      setActiveExercises((prev) => {
+        const ex = prev[exIdx];
+        const targetSet = ex?.sets[setIdx];
+        if (!ex || !targetSet || targetSet[field] === val) return prev;
+        const nextSets = [...ex.sets];
+        nextSets[setIdx] = { ...targetSet, [field]: val };
+        const next = [...prev];
+        next[exIdx] = { ...ex, sets: nextSets };
+        return next;
+      });
+    },
+    []
+  );
 
-  const handleAddSet = (exIndex: number) => {
-    clearPendingUndo();
-    const updated = [...activeExercises];
-    const currentSets = [...updated[exIndex].sets];
-    const lastSet = currentSets[currentSets.length - 1];
+  const handleAddSet = useCallback(
+    (exIndex: number) => {
+      clearPendingUndo();
+      draftDirtyRef.current = true;
+      setActiveExercises((prev) => {
+        const targetEx = prev[exIndex];
+        if (!targetEx) return prev;
+        const lastSet = targetEx.sets[targetEx.sets.length - 1];
+        const nextSets = [
+          ...targetEx.sets,
+          {
+            id: `temp_${targetEx.exercise.id}_${targetEx.sets.length + 1}_${Date.now()}`,
+            setNumber: targetEx.sets.length + 1,
+            weight: '',
+            reps: '',
+            targetRepsMin: lastSet ? lastSet.targetRepsMin : 8,
+            targetRepsMax: lastSet ? lastSet.targetRepsMax : 12,
+            targetRepsLabel: lastSet ? lastSet.targetRepsLabel : '8-12',
+            rpe: '8',
+          },
+        ];
+        const next = [...prev];
+        next[exIndex] = { ...targetEx, sets: nextSets };
+        return next;
+      });
+      setHasSessionEdits(true);
+    },
+    [clearPendingUndo]
+  );
 
-    currentSets.push({
-      id: `temp_${updated[exIndex].exercise.id}_${currentSets.length + 1}_${Date.now()}`,
-      setNumber: currentSets.length + 1,
-      weight: '',
-      reps: '',
-      targetRepsMin: lastSet ? lastSet.targetRepsMin : 8,
-      targetRepsMax: lastSet ? lastSet.targetRepsMax : 12,
-      targetRepsLabel: lastSet ? lastSet.targetRepsLabel : '8-12',
-      rpe: '8',
-    });
-    updated[exIndex] = { ...updated[exIndex], sets: currentSets };
-    setActiveExercises(updated);
-    setHasSessionEdits(true);
-  };
-
-  const handleRemoveSet = (exIndex: number, setIndex: number) => {
-    const targetEx = activeExercises[exIndex];
+  const handleRemoveSet = useCallback((exIndex: number, setIndex: number) => {
+    const exList = latestDraftRef.current?.activeExercises ?? [];
+    const targetEx = exList[exIndex];
     if (!targetEx || targetEx.sets.length <= 1) return;
     const removedSet = targetEx.sets[setIndex];
     if (!removedSet) return;
 
-    const updated = [...activeExercises];
-    const remainingSets = targetEx.sets
-      .filter((_, i) => i !== setIndex)
-      .map((s, idx) => ({ ...s, setNumber: idx + 1 }));
-    updated[exIndex] = { ...targetEx, sets: remainingSets };
-    setActiveExercises(updated);
+    draftDirtyRef.current = true;
+    setActiveExercises((prev) => {
+      const curEx = prev[exIndex];
+      if (!curEx || curEx.sets.length <= 1) return prev;
+      const remainingSets = curEx.sets
+        .filter((_, i) => i !== setIndex)
+        .map((s, idx) => ({ ...s, setNumber: idx + 1 }));
+      const next = [...prev];
+      next[exIndex] = { ...curEx, sets: remainingSets };
+      return next;
+    });
     setHasSessionEdits(true);
 
     if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
@@ -846,12 +1126,13 @@ export const ActiveWorkoutScreen: React.FC = () => {
       setPendingUndo(null);
       undoTimerRef.current = null;
     }, 5000);
-  };
+  }, []);
 
   const handleUndoRemoveSet = () => {
     if (!pendingUndo) return;
     const { exIndex, setIndex, exerciseId, removedSet } = pendingUndo;
     clearPendingUndo();
+    draftDirtyRef.current = true;
 
     setActiveExercises((prev) => {
       const targetEx = prev[exIndex];
@@ -895,6 +1176,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
       })),
     };
 
+    draftDirtyRef.current = true;
     setActiveExercises(updated);
     setSwapTargetIndex(null);
     setHasSessionEdits(true);
@@ -916,6 +1198,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
       previousReps: prevSets[idx]?.reps,
     }));
 
+    draftDirtyRef.current = true;
     setActiveExercises((prev) => [
       ...prev,
       {
@@ -928,6 +1211,16 @@ export const ActiveWorkoutScreen: React.FC = () => {
     setExSearch('');
     setHasSessionEdits(true);
   };
+
+  const handleOpenRestModal = useCallback(() => setRestModalVisible(true), []);
+  const handleOpenNotesModal = useCallback(
+    (title: string, notes: string) => setNotesModalData({ title, notes }),
+    []
+  );
+  const handleOpenSwapModal = useCallback((exIdx: number) => {
+    setSwapTargetIndex(exIdx);
+    setSwapModalVisible(true);
+  }, []);
 
   const handleFinishWorkout = async () => {
     // Synchronous re-entrancy lock prevents double-taps from logging duplicate workouts
@@ -1099,14 +1392,16 @@ export const ActiveWorkoutScreen: React.FC = () => {
       sets: loggedSets,
     });
 
-    if (activeRoutineId) {
-      await CycleRepository.advanceIfNextUp(activeRoutineId);
-    }
+    const advanced = activeRoutineId
+      ? await CycleRepository.advanceIfNextUp(activeRoutineId)
+      : false;
     await clearActiveWorkoutDraft();
     setActiveRest(null);
     await cancelRestEndNotification();
     await endRestLiveActivity();
-    syncBerzerkWidgets().catch(() => {});
+    if (!advanced) {
+      syncBerzerkWidgets().catch(() => {});
+    }
 
     // Silent rolling local auto-snapshot (last 7 workouts) — non-blocking
     try {
@@ -1246,7 +1541,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
           <TopRestButton
             restEndsAt={activeRest ? activeRest.endsAt : null}
             iconColor={Colors.primary}
-            onPress={() => setRestModalVisible(true)}
+            onPress={handleOpenRestModal}
             btnStyle={styles.quickToolBtn}
             liveStyle={styles.timerBtnLive}
             textStyle={styles.topRestCountdown}
@@ -1280,177 +1575,28 @@ export const ActiveWorkoutScreen: React.FC = () => {
           { paddingBottom: Math.max(40, insets.bottom + 24) + (keyboardHeight > 0 ? keyboardHeight + 76 : 0) },
         ]}
       >
-        {activeExercises.map((exItem, exIdx) => {
-          const noteBody = [exItem.notes, exItem.exercise.instructions].filter(Boolean).join('\n\n');
-          const hasPrevious = exItem.sets.some((s) => s.previousReps !== undefined && s.previousReps > 0);
-          const justPasted = pastedExerciseIndex === exIdx;
-
-          let exVolume = 0;
-          let prevExVolume = 0;
-          for (const s of exItem.sets) {
-            const reps = parseInt(s.reps, 10) || 0;
-            const weight = parseFloat(s.weight) || 0;
-            if (reps > 0 && weight > 0) {
-              exVolume += calculateSetVolume(weight, reps);
-            }
-            if (s.previousReps && s.previousReps > 0 && s.previousWeight && s.previousWeight > 0) {
-              prevExVolume += calculateSetVolume(s.previousWeight, s.previousReps);
-            }
-          }
-          const volDelta = Math.round(exVolume - prevExVolume);
-
-          return (
-            <Card key={exIdx} style={styles.exerciseCard}>
-              {/* Exercise Header */}
-              <View style={styles.exerciseHeader}>
-                <View style={styles.exTitleContainer}>
-                  <Text style={styles.exNameText}>{exItem.exercise.name}</Text>
-                  {exItem.model && !/^\d+\s*sets?/i.test(exItem.model.trim()) ? (
-                    <Text style={styles.exMetaLine}>{exItem.model.toUpperCase()}</Text>
-                  ) : null}
-                  <Text style={styles.exCategoryText}>
-                    {exItem.exercise.category} • {exItem.exercise.equipment}
-                  </Text>
-                  <View style={styles.exVolumeRow}>
-                    <Text style={styles.exVolumeText}>Vol: {formatVolume(exVolume)}</Text>
-                    {exVolume > 0 && prevExVolume > 0 ? (
-                      <Text
-                        style={[
-                          styles.exVolumeDelta,
-                          volDelta >= 0 ? styles.exVolumeDeltaPos : styles.exVolumeDeltaNeg,
-                        ]}
-                      >
-                        ({volDelta >= 0 ? `+${volDelta}` : volDelta} kg)
-                      </Text>
-                    ) : prevExVolume > 0 ? (
-                      <Text style={styles.exVolumePrev}>Prev: {formatVolume(prevExVolume)}</Text>
-                    ) : null}
-                  </View>
-                </View>
-
-                <View style={styles.exHeaderRightCol}>
-                  <View style={styles.exHeaderActions}>
-                    <TouchableOpacity
-                      style={[
-                        styles.iconActionBtn,
-                        !hasPrevious && styles.iconActionBtnDisabled,
-                        justPasted && styles.iconActionBtnSuccess,
-                      ]}
-                      disabled={!hasPrevious}
-                      onPress={() => handlePastePrevious(exIdx)}
-                      accessibilityLabel="Paste previous workout numbers"
-                    >
-                      {justPasted ? (
-                        <Check size={16} color={Colors.success} />
-                      ) : (
-                        <ClipboardPaste size={16} color={hasPrevious ? Colors.primary : Colors.textDisabled} />
-                      )}
-                    </TouchableOpacity>
-
-                    {noteBody ? (
-                      <TouchableOpacity
-                        style={styles.iconActionBtn}
-                        onPress={() => setNotesModalData({ title: exItem.exercise.name, notes: noteBody })}
-                      >
-                        <FileText size={16} color={Colors.sky} />
-                      </TouchableOpacity>
-                    ) : null}
-
-                    <TouchableOpacity
-                      style={styles.iconActionBtn}
-                      onPress={() => {
-                        setSwapTargetIndex(exIdx);
-                        setSwapModalVisible(true);
-                      }}
-                    >
-                      <RefreshCw size={15} color={Colors.primary} />
-                    </TouchableOpacity>
-                  </View>
-                  {!hasPrevious ? (
-                    <Text style={styles.disabledActionHint}>No prev log yet</Text>
-                  ) : null}
-                </View>
-              </View>
-
-              {/* Trainerize-style Per-Exercise Rest Bar */}
-              <RestBar
-                restSeconds={exItem.restSeconds}
-                restEndsAt={activeRest?.exIndex === exIdx ? activeRest.endsAt : null}
-                total={activeRest?.exIndex === exIdx ? activeRest.total : exItem.restSeconds}
-                onStart={() => startRest(exIdx)}
-                onAdjust={adjustRest}
-                onStop={stopRest}
-                onChangeDuration={(sec) => handleChangeRestDuration(exIdx, sec)}
-              />
-
-              {/* Set Table Headers: Set | Previous | Reps | Kg */}
-              <View style={styles.tableHeaderRow}>
-                <Text style={[styles.colHeader, styles.colSet]}>SET</Text>
-                <Text style={[styles.colHeader, styles.colPrev]}>PREVIOUS</Text>
-                <Text style={[styles.colHeader, styles.colReps]}>REPS</Text>
-                <Text style={[styles.colHeader, styles.colKg]}>KG</Text>
-              </View>
-
-              {/* Spacious Working Set Rows (Swipe left to delete) */}
-              <View style={styles.setsContainer}>
-                {exItem.sets.map((set, setIdx) => (
-                  <SwipeableSetRow
-                    key={set.id}
-                    canDelete={exItem.sets.length > 1}
-                    onDelete={() => handleRemoveSet(exIdx, setIdx)}
-                  >
-                    <View style={styles.setRow}>
-                      <Text style={styles.setNumText}>{set.setNumber}</Text>
-
-                      <Text style={styles.prevText}>
-                        {set.previousReps
-                          ? `${set.previousReps} × ${set.previousWeight ?? 0} kg`
-                          : '—'}
-                      </Text>
-
-                      <TextInput
-                        style={styles.numericInput}
-                        keyboardType="number-pad"
-                        placeholder={set.targetRepsLabel}
-                        placeholderTextColor={Colors.textMuted}
-                        value={set.reps}
-                        onChangeText={(val) => {
-                          const updated = [...activeExercises];
-                          updated[exIdx].sets[setIdx].reps = val;
-                          setActiveExercises(updated);
-                        }}
-                      />
-
-                      <TextInput
-                        style={styles.numericInput}
-                        keyboardType="decimal-pad"
-                        placeholder="0"
-                        placeholderTextColor={Colors.textMuted}
-                        value={set.weight}
-                        onChangeText={(val) => {
-                          const updated = [...activeExercises];
-                          updated[exIdx].sets[setIdx].weight = val;
-                          setActiveExercises(updated);
-                        }}
-                      />
-                    </View>
-                  </SwipeableSetRow>
-                ))}
-              </View>
-
-              {/* Exercise Footer Actions */}
-              <View style={styles.exActionRow}>
-                <TouchableOpacity style={styles.addSetBtn} onPress={() => handleAddSet(exIdx)}>
-                  <Plus size={15} color={Colors.primary} />
-                  <Text style={styles.addSetText}>Add new set</Text>
-                </TouchableOpacity>
-                {exItem.sets.length > 1 ? (
-                  <Text style={styles.swipeDeleteHint}>Swipe set left to remove</Text>
-                ) : null}
-              </View>
-            </Card>
-          );
-        })}
+        {activeExercises.map((exItem, exIdx) => (
+          <ExerciseCard
+            key={exItem.routineExerciseId || `${exItem.exercise.id}_${exIdx}`}
+            exItem={exItem}
+            exIdx={exIdx}
+            restEndsAt={activeRest?.exIndex === exIdx ? activeRest.endsAt : null}
+            restTotal={activeRest?.exIndex === exIdx ? activeRest.total : exItem.restSeconds}
+            justPasted={pastedExerciseIndex === exIdx}
+            colors={Colors}
+            styles={styles}
+            onStartRest={startRest}
+            onAdjustRest={adjustRest}
+            onStopRest={stopRest}
+            onChangeRestDuration={handleChangeRestDuration}
+            onPastePrevious={handlePastePrevious}
+            onOpenNotes={handleOpenNotesModal}
+            onOpenSwap={handleOpenSwapModal}
+            onUpdateSetField={handleUpdateSetField}
+            onAddSet={handleAddSet}
+            onRemoveSet={handleRemoveSet}
+          />
+        ))}
 
         <Button
           title="ADD EXERCISE"
@@ -1463,32 +1609,38 @@ export const ActiveWorkoutScreen: React.FC = () => {
       </ScrollView>
 
       {/* Rest Timer Modal */}
-      <RestTimerModal
-        visible={restModalVisible}
-        onClose={() => setRestModalVisible(false)}
-        restEndsAt={activeRest ? activeRest.endsAt : null}
-        total={activeRest?.total || modalExercise?.restSeconds || 90}
-        exerciseName={modalExercise?.exercise.name}
-        defaultSeconds={modalExercise?.restSeconds || 90}
-        onStart={(sec) => startRest(modalExerciseIndex, sec)}
-        onAdjust={adjustRest}
-        onStop={stopRest}
-      />
+      {restModalVisible ? (
+        <RestTimerModal
+          visible
+          onClose={() => setRestModalVisible(false)}
+          restEndsAt={activeRest ? activeRest.endsAt : null}
+          total={activeRest?.total || modalExercise?.restSeconds || 90}
+          exerciseName={modalExercise?.exercise.name}
+          defaultSeconds={modalExercise?.restSeconds || 90}
+          onStart={(sec) => startRest(modalExerciseIndex, sec)}
+          onAdjust={adjustRest}
+          onStop={stopRest}
+        />
+      ) : null}
 
       {/* Plate Calculator Modal */}
-      <PlateCalculatorModal
-        visible={plateCalcVisible}
-        onClose={() => setPlateCalcVisible(false)}
-        targetWeight={targetPlateWeight}
-      />
+      {plateCalcVisible ? (
+        <PlateCalculatorModal
+          visible
+          onClose={() => setPlateCalcVisible(false)}
+          targetWeight={targetPlateWeight}
+        />
+      ) : null}
 
       {/* Swap Exercise Modal */}
-      <SwapExerciseModal
-        visible={swapModalVisible}
-        onClose={() => setSwapModalVisible(false)}
-        currentExercise={swapTargetIndex !== null ? activeExercises[swapTargetIndex]?.exercise : undefined}
-        onSelectSwap={handleSwapExercise}
-      />
+      {swapModalVisible ? (
+        <SwapExerciseModal
+          visible
+          onClose={() => setSwapModalVisible(false)}
+          currentExercise={swapTargetIndex !== null ? activeExercises[swapTargetIndex]?.exercise : undefined}
+          onSelectSwap={handleSwapExercise}
+        />
+      ) : null}
 
       {/* Exercise Notes Modal */}
       <Modal
@@ -1498,7 +1650,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
         onRequestClose={() => setNotesModalData(null)}
       >
         <View style={styles.centerOverlay}>
-          <GlassSurface borderRadius={22} blurIntensity={65} style={styles.notesCard}>
+          <View style={styles.notesCard}>
             <View style={styles.modalHeader}>
               <View style={styles.titleRow}>
                 <FileText size={18} color={Colors.sky} />
@@ -1514,7 +1666,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
               <Text style={styles.notesBody}>{notesModalData?.notes}</Text>
             </ScrollView>
             <Button title="Close" variant="primary" size="sm" onPress={() => setNotesModalData(null)} />
-          </GlassSurface>
+          </View>
         </View>
       </Modal>
 
@@ -1526,11 +1678,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
         onRequestClose={() => setAddExModalVisible(false)}
       >
         <View style={styles.modalOverlay}>
-          <GlassSurface
-            borderRadius={24}
-            blurIntensity={65}
-            style={[styles.modalContainer, { paddingBottom: Math.max(20, insets.bottom + 12) }]}
-          >
+          <View style={[styles.modalContainer, { paddingBottom: Math.max(20, insets.bottom + 12) }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>ADD EXERCISE</Text>
               <TouchableOpacity onPress={() => setAddExModalVisible(false)}>
@@ -1602,7 +1750,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
                 </TouchableOpacity>
               )}
             />
-          </GlassSurface>
+          </View>
         </View>
       </Modal>
 
@@ -1614,7 +1762,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
         onRequestClose={() => setLeaveModalVisible(false)}
       >
         <View style={styles.centerOverlay}>
-          <GlassSurface borderRadius={22} blurIntensity={65} style={styles.leaveCard}>
+          <View style={styles.leaveCard}>
             <Text style={styles.modalTitle}>Leave Workout?</Text>
             <Text style={styles.leaveBody}>
               Keep your workout running in the background (sets &amp; timer stay saved on Home) or
@@ -1640,7 +1788,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
                 onPress={() => setLeaveModalVisible(false)}
               />
             </View>
-          </GlassSurface>
+          </View>
         </View>
       </Modal>
 
@@ -1652,7 +1800,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
         onRequestClose={() => navigation.goBack()}
       >
         <View style={styles.centerOverlay}>
-          <GlassSurface borderRadius={22} blurIntensity={65} style={styles.leaveCard}>
+          <View style={styles.leaveCard}>
             <Text style={styles.modalTitle}>Workout Already Running</Text>
             <Text style={styles.leaveBody}>
               You have an unfinished session for{' '}
@@ -1681,7 +1829,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
                 onPress={handleResolveConflictStartNew}
               />
             </View>
-          </GlassSurface>
+          </View>
         </View>
       </Modal>
 
@@ -1699,7 +1847,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
             },
           ]}
         >
-          <GlassSurface borderRadius={16} blurIntensity={70} style={styles.undoToastCard}>
+          <View style={styles.undoToastCard}>
             <View style={{ flex: 1 }}>
               <Text style={styles.undoToastTitle} numberOfLines={1}>
                 Removed Set {pendingUndo.removedSet.setNumber}
@@ -1721,7 +1869,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
               <Undo2 size={14} color={Colors.buttonText} />
               <Text style={styles.undoToastBtnText}>UNDO</Text>
             </TouchableOpacity>
-          </GlassSurface>
+          </View>
         </View>
       ) : null}
 
@@ -2046,6 +2194,10 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   leaveCard: {
     width: '100%',
     maxWidth: 380,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    borderRadius: 6,
     padding: 20,
     gap: 14,
   },
@@ -2067,6 +2219,8 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     gap: 12,
     paddingVertical: 11,
     paddingHorizontal: 14,
+    backgroundColor: Colors.card,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: Colors.primaryBorder,
   },
@@ -2086,7 +2240,7 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     alignItems: 'center',
     gap: 5,
     backgroundColor: Colors.primary,
-    borderRadius: 10,
+    borderRadius: 4,
     paddingVertical: 8,
     paddingHorizontal: 12,
   },
@@ -2106,6 +2260,10 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   notesCard: {
     width: '100%',
     maxWidth: 420,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    borderRadius: 6,
     padding: 20,
     gap: 14,
   },
@@ -2122,6 +2280,11 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   },
   modalContainer: {
     height: '78%',
+    backgroundColor: Colors.card,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+    borderTopLeftRadius: 6,
+    borderTopRightRadius: 6,
     borderBottomLeftRadius: 0,
     borderBottomRightRadius: 0,
     padding: 20,
@@ -2163,7 +2326,7 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   },
   searchInput: {
     backgroundColor: Colors.inputBg,
-    borderRadius: 12,
+    borderRadius: 4,
     paddingHorizontal: 14,
     paddingVertical: 10,
     color: Colors.text,
@@ -2177,7 +2340,7 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     alignItems: 'center',
     backgroundColor: Colors.cardElevated,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
   },

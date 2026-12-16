@@ -3,8 +3,6 @@ import { View, Text, StyleSheet, Modal, TouchableOpacity, TextInput, ScrollView 
 import { Disc, X } from 'lucide-react-native';
 import { ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
-import { getNestedRadius } from '../theme/radius';
-import { GlassSurface } from './GlassSurface';
 import { KeyboardDoneBar } from './KeyboardDoneBar';
 import { calculatePlates } from '../utils/plateCalculator';
 
@@ -36,7 +34,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <GlassSurface borderRadius={20} blurIntensity={65} style={styles.container}>
+        <View style={styles.container}>
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
               <Disc size={20} color={Colors.primary} />
@@ -119,7 +117,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
               * Remaining un-plated weight: {breakdown.remainder} {currentUnit}
             </Text>
           ) : null}
-        </GlassSurface>
+        </View>
       </View>
       <KeyboardDoneBar inModal label="Target weight" />
     </Modal>
@@ -155,7 +153,11 @@ const createStyles = (Colors: ThemeColors) =>
   container: {
     width: '100%',
     maxWidth: 380,
-    padding: 24,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    borderRadius: 6,
+    padding: 20,
   },
   inputFieldLabel: {
     fontSize: 11,
@@ -228,7 +230,7 @@ const createStyles = (Colors: ThemeColors) =>
   summaryBox: {
     flexDirection: 'row',
     backgroundColor: Colors.cardElevated,
-    borderRadius: getNestedRadius(20, 1, 24, 12),
+    borderRadius: 4,
     padding: 12,
     marginBottom: 16,
     borderWidth: 1,
@@ -275,7 +277,7 @@ const createStyles = (Colors: ThemeColors) =>
   plateDisc: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: 6,
     borderWidth: 2,
     justifyContent: 'center',
     alignItems: 'center',

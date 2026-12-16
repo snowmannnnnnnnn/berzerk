@@ -16,8 +16,6 @@ import * as Haptics from 'expo-haptics';
 import { ChevronDown } from 'lucide-react-native';
 import { ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
-import { getNestedRadius } from '../theme/radius';
-import { GlassSurface } from './GlassSurface';
 
 export const KEYBOARD_DONE_ID = 'berzerk-numeric-done';
 
@@ -29,24 +27,23 @@ export function useKeyboardHeight(): number {
     if (Platform.OS === 'web') return;
 
     const handleFrame = (e: KeyboardEvent) => {
-      if (e?.endCoordinates) {
-        if (Platform.OS === 'ios') {
-          const h = Math.max(0, windowHeight - e.endCoordinates.screenY);
-          setKeyboardHeight(h > 40 ? h : 0);
-        } else {
-          const h = Math.max(0, e.endCoordinates.height || 0);
-          setKeyboardHeight(h > 40 ? h : 0);
-        }
-      }
+      if (!e?.endCoordinates) return;
+      const raw =
+        Platform.OS === 'ios'
+          ? Math.max(0, windowHeight - e.endCoordinates.screenY)
+          : Math.max(0, e.endCoordinates.height || 0);
+      const next = raw > 40 ? raw : 0;
+      setKeyboardHeight((prev) => (prev === next ? prev : next));
     };
 
-    const handleHide = () => setKeyboardHeight(0);
+    const handleHide = () => {
+      setKeyboardHeight((prev) => (prev === 0 ? prev : 0));
+    };
 
     const subs =
       Platform.OS === 'ios'
         ? [
             Keyboard.addListener('keyboardWillChangeFrame', handleFrame),
-            Keyboard.addListener('keyboardWillShow', handleFrame),
             Keyboard.addListener('keyboardWillHide', handleHide),
           ]
         : [
@@ -128,7 +125,7 @@ const KeyboardDonePillInner: React.FC = () => {
   }, [windowHeight, translateY, opacity]);
 
   const isVisible = keyboardHeight > 0;
-  const innerRadius = getNestedRadius(22, 1, 5, 16);
+  const innerRadius = 4;
 
   return (
     <Animated.View
@@ -141,7 +138,7 @@ const KeyboardDonePillInner: React.FC = () => {
         },
       ]}
     >
-      <GlassSurface interactive borderRadius={22} blurIntensity={65} style={styles.pillGlass}>
+      <View style={styles.pillGlass}>
         <TouchableOpacity
           style={[styles.doneBtn, { borderRadius: innerRadius }]}
           onPress={() => {
@@ -155,7 +152,7 @@ const KeyboardDonePillInner: React.FC = () => {
           <ChevronDown size={14} color={Colors.buttonText} strokeWidth={2.8} />
           <Text style={styles.doneText}>Done</Text>
         </TouchableOpacity>
-      </GlassSurface>
+      </View>
     </Animated.View>
   );
 };
@@ -182,7 +179,11 @@ const createStyles = (Colors: ThemeColors) => ({
     zIndex: 999,
   },
   pillGlass: {
-    padding: 5,
+    padding: 4,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    borderRadius: 6,
   },
   doneBtn: {
     flexDirection: 'row' as const,

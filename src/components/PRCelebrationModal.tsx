@@ -125,7 +125,7 @@ const createStyles = (Colors: ThemeColors) =>
   recordBox: {
     width: '100%',
     backgroundColor: Colors.cardElevated,
-    borderRadius: 16,
+    borderRadius: 4,
     padding: 18,
     alignItems: 'center',
     borderWidth: 1,
@@ -165,7 +165,7 @@ const createStyles = (Colors: ThemeColors) =>
     width: '100%',
     backgroundColor: Colors.primary,
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: 4,
     alignItems: 'center',
   },
   continueText: {

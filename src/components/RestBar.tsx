@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { AppState, View, Text, StyleSheet, TouchableOpacity, Modal, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Modal, Platform } from 'react-native';
 import { Play, Timer, Minus, Plus, X, CheckCircle2, ChevronDown } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { formatCountdown, formatRestShort } from '../utils/restRules';
+import { subscribeForegroundTick } from '../utils/foregroundTicker';
 
 interface RestBarProps {
   restSeconds: number;
@@ -38,48 +39,28 @@ export const RestBar: React.FC<RestBarProps> = React.memo(({
   const [pickerVisible, setPickerVisible] = useState(false);
   const [remaining, setRemaining] = useState<number | null>(() => computeRemaining(restEndsAt));
 
-  // Isolated 1Hz countdown ticker: only runs for this single active RestBar while app is foregrounded
+  // Isolated 1Hz countdown ticker: subscribes to shared foreground ticker only while active
   useEffect(() => {
-    setRemaining(computeRemaining(restEndsAt));
-    if (restEndsAt === null) return;
+    const initial = computeRemaining(restEndsAt);
+    setRemaining(initial);
+    if (restEndsAt === null || initial === 0) return;
 
-    let intervalId: ReturnType<typeof setInterval> | null = null;
-
+    let unsub: (() => void) | null = null;
     const tick = () => {
       const next = computeRemaining(restEndsAt);
-      setRemaining(next);
-      if (next === 0 && intervalId) {
-        clearInterval(intervalId);
-        intervalId = null;
+      setRemaining((prev) => (prev === next ? prev : next));
+      if (next === 0 && unsub) {
+        unsub();
+        unsub = null;
       }
     };
 
-    const startIfActive = () => {
-      if (intervalId) {
-        clearInterval(intervalId);
-        intervalId = null;
-      }
-      if (AppState.currentState !== 'active') return;
-      const current = computeRemaining(restEndsAt);
-      setRemaining(current);
-      if (current !== null && current > 0) {
-        intervalId = setInterval(tick, 1000);
-      }
-    };
-
-    startIfActive();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        startIfActive();
-      } else if (intervalId) {
-        clearInterval(intervalId);
-        intervalId = null;
-      }
-    });
-
+    unsub = subscribeForegroundTick(tick);
     return () => {
-      sub.remove();
-      if (intervalId) clearInterval(intervalId);
+      if (unsub) {
+        unsub();
+        unsub = null;
+      }
     };
   }, [restEndsAt]);
 
@@ -200,64 +181,66 @@ export const RestBar: React.FC<RestBarProps> = React.memo(({
       )}
 
       {/* Cockpit Duration Picker Modal */}
-      <Modal
-        visible={pickerVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPickerVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <View style={styles.leftRow}>
-                <Timer size={16} color={Colors.primary} />
-                <Text style={styles.modalTitle}>REST INTERVAL</Text>
+      {pickerVisible ? (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={() => setPickerVisible(false)}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalCard}>
+              <View style={styles.modalHeader}>
+                <View style={styles.leftRow}>
+                  <Timer size={16} color={Colors.primary} />
+                  <Text style={styles.modalTitle}>REST INTERVAL</Text>
+                </View>
+                <TouchableOpacity onPress={() => setPickerVisible(false)} style={styles.modalClose}>
+                  <X size={18} color={Colors.textSecondary} />
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity onPress={() => setPickerVisible(false)} style={styles.modalClose}>
-                <X size={18} color={Colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
 
-            <View style={styles.currentBox}>
-              <TouchableOpacity
-                style={styles.stepBtn}
-                onPress={() => onChangeDuration(Math.max(15, restSeconds - 15))}
-              >
-                <Minus size={16} color={Colors.text} />
-              </TouchableOpacity>
-              <Text style={styles.currentDuration}>{formatRestShort(restSeconds)}</Text>
-              <TouchableOpacity
-                style={styles.stepBtn}
-                onPress={() => onChangeDuration(restSeconds + 15)}
-              >
-                <Plus size={16} color={Colors.text} />
-              </TouchableOpacity>
-            </View>
+              <View style={styles.currentBox}>
+                <TouchableOpacity
+                  style={styles.stepBtn}
+                  onPress={() => onChangeDuration(Math.max(15, restSeconds - 15))}
+                >
+                  <Minus size={16} color={Colors.text} />
+                </TouchableOpacity>
+                <Text style={styles.currentDuration}>{formatRestShort(restSeconds)}</Text>
+                <TouchableOpacity
+                  style={styles.stepBtn}
+                  onPress={() => onChangeDuration(restSeconds + 15)}
+                >
+                  <Plus size={16} color={Colors.text} />
+                </TouchableOpacity>
+              </View>
 
-            <View style={styles.presetGrid}>
-              {DURATION_PRESETS.map((sec) => {
-                const selected = restSeconds === sec;
-                return (
-                  <TouchableOpacity
-                    key={sec}
-                    style={[styles.presetBtn, selected && styles.presetBtnSelected]}
-                    onPress={() => {
-                      onChangeDuration(sec);
-                      setPickerVisible(false);
-                    }}
-                  >
-                    <Text style={[styles.presetText, selected && styles.presetTextSelected]}>
-                      {formatRestShort(sec)}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+              <View style={styles.presetGrid}>
+                {DURATION_PRESETS.map((sec) => {
+                  const selected = restSeconds === sec;
+                  return (
+                    <TouchableOpacity
+                      key={sec}
+                      style={[styles.presetBtn, selected && styles.presetBtnSelected]}
+                      onPress={() => {
+                        onChangeDuration(sec);
+                        setPickerVisible(false);
+                      }}
+                    >
+                      <Text style={[styles.presetText, selected && styles.presetTextSelected]}>
+                        {formatRestShort(sec)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
 
-            <Text style={styles.savedNote}>SAVED TO THIS EXERCISE AUTOMATICALLY</Text>
+              <Text style={styles.savedNote}>SAVED TO THIS EXERCISE AUTOMATICALLY</Text>
+            </View>
           </View>
-        </View>
-      </Modal>
+        </Modal>
+      ) : null}
     </>
   );
 });

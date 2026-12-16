@@ -31,6 +31,21 @@ export const SettingsRepository = {
     }
   },
 
+  setAsync: async (key: string, value: string): Promise<void> => {
+    if (Platform.OS === 'web') {
+      const json = await AsyncStorage.getItem(WEB_STORAGE_KEYS.SETTINGS);
+      const map: Record<string, string> = json ? JSON.parse(json) : {};
+      map[key] = value;
+      await AsyncStorage.setItem(WEB_STORAGE_KEYS.SETTINGS, JSON.stringify(map));
+      return;
+    }
+
+    const db = getDB();
+    if (db) {
+      await db.runAsync(`INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?);`, [key, value]);
+    }
+  },
+
   remove: async (key: string): Promise<void> => {
     if (Platform.OS === 'web') {
       const json = await AsyncStorage.getItem(WEB_STORAGE_KEYS.SETTINGS);
@@ -58,5 +73,9 @@ export const SettingsRepository = {
 
   setJSON: async <T>(key: string, value: T): Promise<void> => {
     await SettingsRepository.set(key, JSON.stringify(value));
+  },
+
+  setJSONAsync: async <T>(key: string, value: T): Promise<void> => {
+    await SettingsRepository.setAsync(key, JSON.stringify(value));
   },
 };

@@ -39,7 +39,6 @@ import {
 } from '../widgets/liveActivityTypes';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
-import { GlassSurface } from '../components/GlassSurface';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { BerzerkMark } from '../components/BerzerkMark';
 import { PlanRepository } from '../database/repositories/planRepository';
@@ -181,13 +180,20 @@ export const SettingsScreen: React.FC = () => {
   const handleSelectLiveActivityMode = async (mode: LiveActivityMode) => {
     setLiveActivityMode(mode);
     await SettingsRepository.set(LIVE_ACTIVITY_MODE_KEY, mode);
-    if (mode === 'off') {
-      try {
-        const laMod = require('../widgets/liveActivityManager') as typeof import('../widgets/liveActivityManager');
+    try {
+      const laMod = require('../widgets/liveActivityManager') as typeof import('../widgets/liveActivityManager');
+      laMod.invalidateLiveActivityModeCache(mode);
+      if (mode === 'off') {
         laMod.endRestLiveActivity().catch(() => {});
-      } catch {
-        // non-fatal
+      } else if (mode === 'rest') {
+        const { loadActiveWorkoutDraft } = require('../utils/activeWorkoutDraft') as typeof import('../utils/activeWorkoutDraft');
+        const draft = await loadActiveWorkoutDraft();
+        if (!draft?.activeRest || draft.activeRest.endsAt <= Date.now()) {
+          laMod.endRestLiveActivity().catch(() => {});
+        }
       }
+    } catch {
+      // non-fatal
     }
   };
 
@@ -742,7 +748,7 @@ export const SettingsScreen: React.FC = () => {
         onRequestClose={() => setPendingRestore(null)}
       >
         <View style={styles.modalOverlay}>
-          <GlassSurface borderRadius={22} blurIntensity={65} style={styles.modalCard}>
+          <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Restore Backup?</Text>
               <TouchableOpacity onPress={() => setPendingRestore(null)}>
@@ -783,7 +789,7 @@ export const SettingsScreen: React.FC = () => {
                 style={{ flex: 1 }}
               />
             </View>
-          </GlassSurface>
+          </View>
         </View>
       </Modal>
 
@@ -795,7 +801,7 @@ export const SettingsScreen: React.FC = () => {
         onRequestClose={() => setPendingHistory(null)}
       >
         <View style={styles.modalOverlay}>
-          <GlassSurface borderRadius={22} blurIntensity={65} style={styles.modalCard}>
+          <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Import Past Lifts?</Text>
               <TouchableOpacity onPress={() => setPendingHistory(null)}>
@@ -843,7 +849,7 @@ export const SettingsScreen: React.FC = () => {
                 style={{ flex: 1 }}
               />
             </View>
-          </GlassSurface>
+          </View>
         </View>
       </Modal>
     </View>
@@ -917,7 +923,7 @@ const createStyles = (Colors: ThemeColors) =>
     justifyContent: 'space-between',
     gap: 10,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 4,
     borderWidth: 1,
   },
   statusSuccess: {
@@ -1105,7 +1111,7 @@ const createStyles = (Colors: ThemeColors) =>
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
     paddingVertical: 10,
@@ -1211,6 +1217,10 @@ const createStyles = (Colors: ThemeColors) =>
   modalCard: {
     width: '100%',
     maxWidth: 390,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    borderRadius: 6,
     padding: 20,
     gap: 12,
   },
@@ -1231,7 +1241,7 @@ const createStyles = (Colors: ThemeColors) =>
   },
   previewBox: {
     backgroundColor: Colors.cardElevated,
-    borderRadius: 12,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
     padding: 12,

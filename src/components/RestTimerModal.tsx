@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { AppState, View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
 import { Timer, X, Plus, Minus, Play, Square } from 'lucide-react-native';
 import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { formatCountdown, formatRestShort } from '../utils/restRules';
+import { subscribeForegroundTick } from '../utils/foregroundTicker';
 
 interface RestTimerModalProps {
   visible: boolean;
@@ -41,48 +42,29 @@ export const RestTimerModal: React.FC<RestTimerModalProps> = React.memo(({
 
   // Only tick while modal is actually visible and app is foregrounded
   useEffect(() => {
-    setRemaining(computeRemaining(restEndsAt));
-    if (!visible || restEndsAt === null) return;
+    const initial = computeRemaining(restEndsAt);
+    setRemaining(initial);
+    if (!visible || restEndsAt === null || initial === 0) return;
 
-    let intervalId: ReturnType<typeof setInterval> | null = null;
-
+    let unsub: (() => void) | null = null;
     const tick = () => {
       const next = computeRemaining(restEndsAt);
-      setRemaining(next);
-      if (next === 0 && intervalId) {
-        clearInterval(intervalId);
-        intervalId = null;
+      setRemaining((prev) => (prev === next ? prev : next));
+      if (next === 0 && unsub) {
+        unsub();
+        unsub = null;
       }
     };
 
-    const startIfActive = () => {
-      if (intervalId) {
-        clearInterval(intervalId);
-        intervalId = null;
-      }
-      if (AppState.currentState !== 'active') return;
-      const current = computeRemaining(restEndsAt);
-      setRemaining(current);
-      if (current !== null && current > 0) {
-        intervalId = setInterval(tick, 1000);
-      }
-    };
-
-    startIfActive();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        startIfActive();
-      } else if (intervalId) {
-        clearInterval(intervalId);
-        intervalId = null;
-      }
-    });
-
+    unsub = subscribeForegroundTick(tick);
     return () => {
-      sub.remove();
-      if (intervalId) clearInterval(intervalId);
+      if (unsub) {
+        unsub();
+        unsub = null;
+      }
     };
   }, [visible, restEndsAt]);
+  if (!visible) return null;
   const isRunning = remaining !== null && remaining > 0;
   const isDone = remaining === 0;
   const displaySec = remaining !== null ? remaining : defaultSeconds;

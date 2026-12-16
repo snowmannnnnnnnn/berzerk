@@ -11,8 +11,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Award, Check, Sparkles, TrendingUp } from 'lucide-react-native';
 import { ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
-import { getNestedRadius } from '../theme/radius';
-import { GlassSurface } from '../components/GlassSurface';
 import { BerzerkMark } from '../components/BerzerkMark';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { ExercisePRHit } from '../database/repositories/prRepository';
@@ -121,9 +119,9 @@ export const WorkoutSummaryScreen: React.FC = () => {
     setSavedToPlan(true);
   };
 
-  const tileRadius = getNestedRadius(24, 1, 16, 12);
-  const dockButtonRadius = getNestedRadius(28, 1, 8, 19);
-  const badgeRadius = getNestedRadius(16, 1, 12, 8);
+  const tileRadius = 4;
+  const dockButtonRadius = 4;
+  const badgeRadius = 3;
 
   return (
     <View style={styles.container}>
@@ -332,7 +330,7 @@ export const WorkoutSummaryScreen: React.FC = () => {
         </View>
       </ScrollView>
 
-      {/* Sticky Floating Liquid Glass Bottom Dock */}
+      {/* Sticky Bottom Cockpit Dock */}
       <View
         style={[
           styles.dockWrapper,
@@ -340,12 +338,7 @@ export const WorkoutSummaryScreen: React.FC = () => {
         ]}
         pointerEvents="box-none"
       >
-        <GlassSurface
-          borderRadius={28}
-          interactive
-          blurIntensity={65}
-          style={styles.dockSurface}
-        >
+        <View style={styles.dockSurface}>
           {hasSessionEdits && routineId ? (
             <TouchableOpacity
               style={[
@@ -370,7 +363,7 @@ export const WorkoutSummaryScreen: React.FC = () => {
           >
             <Text style={styles.doneBtnText}>DONE · BACK TO HOME</Text>
           </TouchableOpacity>
-        </GlassSurface>
+        </View>
       </View>
     </View>
   );
@@ -396,6 +389,12 @@ const createStyles = (Colors: ThemeColors) =>
     gap: 18,
   },
   heroCard: {
+    backgroundColor: Colors.card,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderLeftWidth: 5,
+    borderLeftColor: Colors.primary,
     padding: 16,
     gap: 12,
   },
@@ -406,9 +405,10 @@ const createStyles = (Colors: ThemeColors) =>
     gap: 8,
   },
   groupPill: {
-    paddingVertical: 5,
-    paddingHorizontal: 11,
-    borderRadius: 999,
+    paddingVertical: 4,
+    paddingHorizontal: 9,
+    borderRadius: 3,
+    borderWidth: 1,
   },
   groupPillText: {
     fontSize: 11,
@@ -422,9 +422,11 @@ const createStyles = (Colors: ThemeColors) =>
     alignItems: 'center',
     gap: 5,
     backgroundColor: Colors.goldGlow,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: Colors.gold,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 3,
   },
   prBadgeText: {
     fontSize: 11,
@@ -435,10 +437,12 @@ const createStyles = (Colors: ThemeColors) =>
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(158, 216, 245, 0.16)',
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 999,
+    backgroundColor: Colors.accentSoft,
+    borderWidth: 1,
+    borderColor: Colors.accent,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 3,
   },
   baselineBadgeText: {
     fontSize: 11,
@@ -450,9 +454,11 @@ const createStyles = (Colors: ThemeColors) =>
     alignItems: 'center',
     gap: 5,
     backgroundColor: Colors.successGlow,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: Colors.success,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 3,
   },
   completeBadgeText: {
     fontSize: 11,
@@ -530,10 +536,11 @@ const createStyles = (Colors: ThemeColors) =>
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    backgroundColor: 'rgba(255, 214, 10, 0.08)',
+    backgroundColor: Colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(255, 214, 10, 0.28)',
-    borderRadius: 16,
+    borderColor: Colors.gold,
+    borderLeftWidth: 4,
+    borderRadius: 6,
     padding: 13,
   },
   prNameRow: {
@@ -580,10 +587,12 @@ const createStyles = (Colors: ThemeColors) =>
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    backgroundColor: 'rgba(158, 216, 245, 0.08)',
+    backgroundColor: Colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(158, 216, 245, 0.26)',
-    borderRadius: 16,
+    borderColor: Colors.cardBorder,
+    borderLeftWidth: 4,
+    borderLeftColor: Colors.accent,
+    borderRadius: 6,
     padding: 14,
   },
   baselineInfoTitle: {
@@ -615,7 +624,7 @@ const createStyles = (Colors: ThemeColors) =>
     backgroundColor: Colors.card,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    borderRadius: 16,
+    borderRadius: 6,
     padding: 13,
   },
   exNameRow: {
@@ -649,11 +658,15 @@ const createStyles = (Colors: ThemeColors) =>
   },
   dockWrapper: {
     position: 'absolute',
-    left: 16,
-    right: 16,
+    left: 14,
+    right: 14,
     bottom: 0,
   },
   dockSurface: {
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderRadius: 6,
     padding: 8,
     gap: 8,
   },

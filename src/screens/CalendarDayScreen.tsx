@@ -28,7 +28,6 @@ import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Card } from '../components/Card';
 import { Button } from '../components/Button';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
-import { GlassSurface } from '../components/GlassSurface';
 import { KeyboardDoneBar, useKeyboardHeight } from '../components/KeyboardDoneBar';
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
@@ -242,10 +241,8 @@ export const CalendarDayScreen: React.FC = () => {
     <View style={styles.container}>
       <AmbientBackdrop />
       <View style={[styles.topBar, { paddingTop: Math.max(14, insets.top + 8) }]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.8}>
-          <GlassSurface interactive borderRadius={12} style={styles.backBtn}>
-            <ArrowLeft size={20} color={Colors.text} />
-          </GlassSurface>
+        <TouchableOpacity onPress={() => navigation.goBack()} activeOpacity={0.8} style={styles.backBtn}>
+          <ArrowLeft size={20} color={Colors.text} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>{formatFriendlyDate(dateString)}</Text>
@@ -482,6 +479,10 @@ const createStyles = (Colors: ThemeColors) =>
   backBtn: {
     width: 38,
     height: 38,
+    borderRadius: 6,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -34,29 +34,45 @@ export const RoutineRepository = {
         ? `SELECT * FROM routines ORDER BY createdAt DESC;`
         : `SELECT * FROM routines WHERE COALESCE(isArchived, 0) = 0 ORDER BY createdAt DESC;`
     );
+    if (routines.length === 0) return [];
 
-    return routines.map((r) => {
-      const rawExercises = db.getAllSync<RoutineExercise>(
-        `SELECT * FROM routine_exercises WHERE routineId = ? ORDER BY orderIndex ASC;`,
-        [r.id]
-      );
-      const populatedExercises = rawExercises.map((re) => {
-        const sets = db.getAllSync<RoutineSet>(
-          `SELECT * FROM routine_sets WHERE routineExerciseId = ? ORDER BY setNumber ASC;`,
-          [re.id]
-        );
-        return {
-          ...re,
-          exercise: exMap.get(re.exerciseId),
-          sets,
-        };
-      });
-      return {
-        ...r,
-        isArchived: Boolean(r.isArchived),
-        exercises: populatedExercises,
+    const allRoutineExercises = db.getAllSync<RoutineExercise>(
+      `SELECT * FROM routine_exercises ORDER BY orderIndex ASC;`
+    );
+    const allRoutineSets = db.getAllSync<RoutineSet>(
+      `SELECT * FROM routine_sets ORDER BY setNumber ASC;`
+    );
+
+    const setsByRoutineExId = new Map<string, RoutineSet[]>();
+    for (const s of allRoutineSets) {
+      const list = setsByRoutineExId.get(s.routineExerciseId);
+      if (list) {
+        list.push(s);
+      } else {
+        setsByRoutineExId.set(s.routineExerciseId, [s]);
+      }
+    }
+
+    const exercisesByRoutineId = new Map<string, RoutineExercise[]>();
+    for (const re of allRoutineExercises) {
+      const populated: RoutineExercise = {
+        ...re,
+        exercise: exMap.get(re.exerciseId),
+        sets: setsByRoutineExId.get(re.id) || [],
       };
-    });
+      const list = exercisesByRoutineId.get(re.routineId);
+      if (list) {
+        list.push(populated);
+      } else {
+        exercisesByRoutineId.set(re.routineId, [populated]);
+      }
+    }
+
+    return routines.map((r) => ({
+      ...r,
+      isArchived: Boolean(r.isArchived),
+      exercises: exercisesByRoutineId.get(r.id) || [],
+    }));
   },
 
   getById: async (id: string): Promise<Routine | null> => {

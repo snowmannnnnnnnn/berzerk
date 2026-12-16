@@ -39,7 +39,6 @@ import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getNestedRadius } from '../theme/radius';
 import { Button } from '../components/Button';
 import { Badge } from '../components/Badge';
-import { GlassSurface, GlassGroup } from '../components/GlassSurface';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { ElapsedClockText } from '../components/LiveClockText';
 import { BerzerkMark } from '../components/BerzerkMark';
@@ -243,14 +242,14 @@ export const HomeScreen: React.FC = () => {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
+      if (nextState === 'active' && navigation.isFocused()) {
         syncDateAndReload(false).catch((err) => {
           console.warn('HomeScreen AppState reload failed:', err);
         });
       }
     });
     return () => sub.remove();
-  }, [syncDateAndReload]);
+  }, [navigation, syncDateAndReload]);
 
   // Live midnight rollover timer so leaving BERZERK open past 12:00 AM slides to the new day automatically
   useEffect(() => {
@@ -282,7 +281,7 @@ export const HomeScreen: React.FC = () => {
       weekOffsetRef.current = 0;
       setWeekOffset(0);
       await loadData(0, freshToday);
-      syncBerzerkWidgets().catch(() => {});
+      syncBerzerkWidgets({ force: true }).catch(() => {});
     } finally {
       setRefreshing(false);
     }
@@ -304,14 +303,12 @@ export const HomeScreen: React.FC = () => {
 
   const handleSkipRest = async () => {
     await CycleRepository.skipRest();
-    syncBerzerkWidgets().catch(() => {});
     await loadData(weekOffset, todayStr);
   };
 
   const handlePickCyclePointer = async (index: number) => {
     await CycleRepository.setPointer(index);
     setPointerModalVisible(false);
-    syncBerzerkWidgets().catch(() => {});
     await loadData(weekOffset, todayStr);
   };
 
@@ -321,13 +318,11 @@ export const HomeScreen: React.FC = () => {
     } else {
       await CycleRepository.pullScheduleBackOneDay();
     }
-    syncBerzerkWidgets().catch(() => {});
     await loadData(weekOffset, todayStr);
   };
 
   const handleResetSchedule = async () => {
     await CycleRepository.resetScheduleOverrides();
-    syncBerzerkWidgets().catch(() => {});
     await loadData(weekOffset, todayStr);
   };
 
@@ -338,7 +333,6 @@ export const HomeScreen: React.FC = () => {
     await WorkoutLogRepository.delete(target.id);
     await PRRepository.rebuildAllFromLogs();
     await CycleRepository.rewindAfterDeletingLog(target.routineId);
-    syncBerzerkWidgets().catch(() => {});
     await loadData(weekOffset, todayStr);
   };
 
@@ -671,7 +665,7 @@ export const HomeScreen: React.FC = () => {
               {todayLogs.map((log) => {
                 const grp = getGroupStyle(getGroupName(log.name), Colors);
                 return (
-                  <GlassSurface key={log.id} borderRadius={22} blurIntensity={52} style={styles.completedTodayCard}>
+                  <View key={log.id} style={styles.completedTodayCard}>
                     <View style={styles.heroTopRow}>
                       <View style={styles.doneTodayPill}>
                         <Check size={12} color={Colors.success} strokeWidth={3} />
@@ -729,12 +723,12 @@ export const HomeScreen: React.FC = () => {
                         <Trash2 size={16} color={Colors.danger} />
                       </TouchableOpacity>
                     </View>
-                  </GlassSurface>
+                  </View>
                 );
               })}
             </View>
           ) : !nextUp ? (
-            <GlassSurface borderRadius={22} blurIntensity={52} style={styles.emptyPlanCard}>
+            <View style={styles.emptyPlanCard}>
               <Text style={styles.emptyPlanTitle}>Nothing scheduled for today</Text>
               <Text style={styles.emptyPlanSub}>
                 No training plan is active yet. Import a `.plan.json` file to load your rotation.
@@ -747,9 +741,9 @@ export const HomeScreen: React.FC = () => {
                 onPress={() => navigation.navigate('PlanImport')}
                 style={{ marginTop: 6 }}
               />
-            </GlassSurface>
+            </View>
           ) : nextUp.kind === 'rest' ? (
-            <GlassSurface borderRadius={22} blurIntensity={52} style={styles.restHeroCard}>
+            <View style={styles.restHeroCard}>
               <View style={styles.heroTopRow}>
                 <View style={styles.restBadgePill}>
                   <Moon size={14} color={Colors.accent} />
@@ -758,7 +752,7 @@ export const HomeScreen: React.FC = () => {
                 {todayLogs.length > 0 ? (
                   <View style={styles.doneTodayPill}>
                     <Check size={12} color={Colors.success} />
-                    <Text style={styles.doneTodayText}>Done today</Text>
+                    <Text style={styles.doneTodayText}>DONE TODAY</Text>
                   </View>
                 ) : null}
               </View>
@@ -777,7 +771,7 @@ export const HomeScreen: React.FC = () => {
                   onPress={handleSkipRest}
                 />
               </View>
-            </GlassSurface>
+            </View>
           ) : (
             (() => {
               const routine = nextUp.routine;
@@ -838,7 +832,7 @@ export const HomeScreen: React.FC = () => {
               {selectedDayLogs.map((log) => {
                 const grp = getGroupStyle(getGroupName(log.name), Colors);
                 return (
-                  <View key={log.id} style={styles.pastLogCard}>
+                  <View key={log.id} style={[styles.pastLogCard, { borderLeftColor: grp.color || Colors.primary }]}>
                     <View style={styles.pastLogHeader}>
                       <View style={[styles.pastDot, { backgroundColor: grp.color }]} />
                       <Text style={styles.pastLogTitle}>{log.name}</Text>
@@ -918,38 +912,38 @@ export const HomeScreen: React.FC = () => {
             const remainingEx = Math.max(0, exList.length - visibleEx.length);
 
             return (
-              <View style={[styles.heroCard, { backgroundColor: grp.color }]}>
+              <View style={[styles.heroCard, { borderLeftColor: grp.color || Colors.primary }]}>
                 <View style={styles.heroTopRow}>
-                  <View style={styles.heroPillDark}>
-                    <Text style={[styles.heroPillDarkText, { color: grp.textColor }]}>
+                  <View style={[styles.heroPillDark, { borderColor: grp.color || Colors.accent }]}>
+                    <Text style={[styles.heroPillDarkText, { color: grp.color || Colors.accent }]}>
                       SCHEDULED · {formatFriendlyDate(selectedDate).toUpperCase()}
                     </Text>
                   </View>
                   <View style={styles.heroDurationBubble}>
                     <Text style={styles.heroDurationNum}>{estMins}</Text>
-                    <Text style={styles.heroDurationUnit}>mins</Text>
+                    <Text style={styles.heroDurationUnit}>MIN</Text>
                   </View>
                 </View>
 
-                <Text style={[styles.heroRoutineName, { color: grp.textColor }]}>{routine.name}</Text>
+                <Text style={styles.heroRoutineName}>{routine.name}</Text>
 
                 {visibleEx.length > 0 ? (
                   <View style={styles.projectedExList}>
                     {visibleEx.map((re, idx) => (
                       <View key={re.id || idx} style={styles.projectedExRow}>
                         <Text
-                          style={[styles.projectedExName, { color: grp.textColor }]}
+                          style={styles.projectedExName}
                           numberOfLines={1}
                         >
                           {idx + 1}. {re.exercise?.name || re.exerciseId}
                         </Text>
-                        <Text style={[styles.projectedExMeta, { color: grp.textColor }]}>
+                        <Text style={styles.projectedExMeta}>
                           {re.targetSets}×{re.targetRepsMin === re.targetRepsMax ? re.targetRepsMin : `${re.targetRepsMin}-${re.targetRepsMax}`}
                         </Text>
                       </View>
                     ))}
                     {remainingEx > 0 ? (
-                      <Text style={[styles.projectedMoreText, { color: grp.textColor }]}>
+                      <Text style={styles.projectedMoreText}>
                         + {remainingEx} more exercise{remainingEx > 1 ? 's' : ''}
                       </Text>
                     ) : null}
@@ -1398,13 +1392,15 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     backgroundColor: Colors.primarySoft,
     borderWidth: 1,
     borderColor: Colors.primaryBorder,
-    borderRadius: 12,
+    borderRadius: 4,
     paddingVertical: 3,
     paddingHorizontal: 10,
   },
   todayChipText: {
-    fontSize: 11,
-    fontWeight: '800',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.7,
+    textTransform: 'uppercase',
     color: Colors.primary,
   },
   weekStrip: {
@@ -1546,44 +1542,52 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     color: Colors.accent,
   },
   emptyPlanCard: {
-    borderRadius: 22,
-    padding: 22,
+    backgroundColor: Colors.card,
+    borderRadius: 6,
+    padding: 18,
     borderWidth: 1,
-    borderColor: Colors.glassFallbackBorder,
+    borderColor: Colors.cardBorder,
     alignItems: 'flex-start',
     gap: 8,
-    overflow: 'hidden',
   },
   emptyPlanTitle: {
-    fontSize: 18,
-    fontWeight: '900',
+    fontFamily: FontFamily.displayBold,
+    fontSize: 17,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
     color: Colors.text,
   },
   emptyPlanSub: {
+    fontFamily: FontFamily.bodyRegular,
     fontSize: 13,
     color: Colors.textSecondary,
     lineHeight: 19,
   },
   restHeroCard: {
-    borderRadius: 22,
-    padding: 20,
+    backgroundColor: Colors.card,
+    borderRadius: 6,
+    padding: 16,
     borderWidth: 1,
-    borderColor: Colors.glassFallbackBorder,
+    borderColor: Colors.cardBorder,
+    borderLeftWidth: 5,
+    borderLeftColor: Colors.accent,
     gap: 8,
-    overflow: 'hidden',
   },
   restBadgePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     backgroundColor: Colors.accentSoft,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.accent,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 3,
   },
   restBadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.8,
     color: Colors.accent,
   },
   doneTodayPill: {
@@ -1591,21 +1595,27 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     alignItems: 'center',
     gap: 4,
     backgroundColor: Colors.successGlow,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.success,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 3,
   },
   doneTodayText: {
-    fontSize: 11,
-    fontWeight: '800',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
+    letterSpacing: 0.8,
     color: Colors.success,
   },
   restHeroTitle: {
-    fontSize: 20,
-    fontWeight: '900',
+    fontFamily: FontFamily.displayExtraBold,
+    fontSize: 19,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
     color: Colors.text,
   },
   restHeroSub: {
+    fontFamily: FontFamily.bodyRegular,
     fontSize: 13,
     color: Colors.textSecondary,
   },
@@ -1615,10 +1625,12 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   },
   pastLogCard: {
     backgroundColor: Colors.card,
-    borderRadius: 20,
+    borderRadius: 6,
     padding: 16,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
+    borderLeftWidth: 4,
+    borderLeftColor: Colors.primary,
     gap: 12,
   },
   pastLogHeader: {
@@ -1627,13 +1639,15 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     gap: 8,
   },
   pastDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 7,
+    height: 7,
+    borderRadius: 1,
   },
   pastLogTitle: {
+    fontFamily: FontFamily.displayBold,
     fontSize: 17,
-    fontWeight: '900',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
     color: Colors.text,
   },
   pastStatsRow: {
@@ -1646,45 +1660,56 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     alignItems: 'center',
     gap: 4,
     backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
     paddingVertical: 4,
     paddingHorizontal: 8,
-    borderRadius: 8,
+    borderRadius: 3,
   },
   pastStatText: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
     color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   pastActionsRow: {
     flexDirection: 'row',
     gap: 10,
   },
   completedTodayCard: {
-    borderRadius: 22,
-    padding: 18,
+    backgroundColor: Colors.card,
+    borderRadius: 6,
+    padding: 16,
     borderWidth: 1,
-    borderColor: Colors.glassFallbackBorder,
+    borderColor: Colors.cardBorder,
+    borderLeftWidth: 5,
+    borderLeftColor: Colors.success,
     gap: 10,
-    overflow: 'hidden',
   },
   completedTodayMeta: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
     color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   completedTodayTitle: {
+    fontFamily: FontFamily.displayExtraBold,
     fontSize: 20,
-    fontWeight: '900',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
     color: Colors.text,
   },
   completedTodayNext: {
+    fontFamily: FontFamily.bodyMedium,
     fontSize: 13,
     color: Colors.textSecondary,
   },
   projectedExList: {
-    backgroundColor: isLight ? 'rgba(255, 255, 255, 0.14)' : 'rgba(14, 15, 18, 0.12)',
-    borderRadius: 12,
-    padding: 12,
+    backgroundColor: Colors.cardElevated,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    padding: 10,
     gap: 6,
   },
   projectedExRow: {
@@ -1695,19 +1720,20 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   },
   projectedExName: {
     flex: 1,
+    fontFamily: FontFamily.bodySemiBold,
     fontSize: 13,
-    fontWeight: '800',
-    color: Colors.heroCardText,
+    color: Colors.text,
   },
   projectedExMeta: {
-    fontSize: 12,
-    fontWeight: '700',
-    opacity: 0.78,
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   projectedMoreText: {
-    fontSize: 12,
-    fontWeight: '700',
-    opacity: 0.74,
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 11,
+    color: Colors.textMuted,
     marginTop: 2,
   },
   heroCard: {
@@ -1907,12 +1933,12 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     gap: 10,
   },
   deleteLogBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 69, 58, 0.14)',
+    width: 36,
+    height: 36,
+    borderRadius: 4,
+    backgroundColor: Colors.cardElevated,
     borderWidth: 1,
-    borderColor: 'rgba(255, 69, 58, 0.3)',
+    borderColor: Colors.danger,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1944,7 +1970,7 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
   },
   shiftBox: {
     backgroundColor: Colors.cardElevated,
-    borderRadius: 14,
+    borderRadius: 6,
     padding: 12,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
@@ -2003,10 +2029,10 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     width: '100%',
     maxWidth: 380,
     backgroundColor: Colors.card,
-    borderRadius: 20,
+    borderRadius: 6,
     padding: 20,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    borderColor: Colors.borderLight,
     gap: 14,
   },
   modalHeader: {
@@ -2025,7 +2051,7 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     gap: 10,
     backgroundColor: Colors.cardElevated,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 4,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
   },
@@ -2105,9 +2131,12 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    borderWidth: 1.5,
-    borderColor: Colors.primaryBorder,
-    borderRadius: 16,
+    backgroundColor: Colors.card,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    borderLeftWidth: 4,
+    borderLeftColor: Colors.primary,
+    borderRadius: 6,
     padding: 14,
     overflow: 'hidden',
     marginBottom: 14,
