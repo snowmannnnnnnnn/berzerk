@@ -53,6 +53,7 @@ export const initializeDatabase = async () => {
         movementPattern TEXT,
         equipment TEXT NOT NULL,
         instructions TEXT,
+        personalNote TEXT,
         isCustom INTEGER DEFAULT 0,
         createdAt TEXT NOT NULL
       );
@@ -75,6 +76,7 @@ export const initializeDatabase = async () => {
         name TEXT NOT NULL,
         description TEXT,
         colorHex TEXT,
+        iconKey TEXT,
         targetSplit TEXT,
         createdAt TEXT NOT NULL,
         updatedAt TEXT NOT NULL
@@ -194,10 +196,18 @@ export const initializeDatabase = async () => {
     if (!routineCols.some((c) => c.name === 'isArchived')) {
       db.execSync(`ALTER TABLE routines ADD COLUMN isArchived INTEGER DEFAULT 0;`);
     }
+    if (!routineCols.some((c) => c.name === 'iconKey')) {
+      db.execSync(`ALTER TABLE routines ADD COLUMN iconKey TEXT;`);
+    }
 
     const reCols = db.getAllSync<{ name: string }>(`PRAGMA table_info(routine_exercises);`);
     if (!reCols.some((c) => c.name === 'model')) {
       db.execSync(`ALTER TABLE routine_exercises ADD COLUMN model TEXT;`);
+    }
+
+    const exCols = db.getAllSync<{ name: string }>(`PRAGMA table_info(exercises);`);
+    if (!exCols.some((c) => c.name === 'personalNote')) {
+      db.execSync(`ALTER TABLE exercises ADD COLUMN personalNote TEXT;`);
     }
 
     // One-time/idempotent cleanup: strip any warm-up ('W') sets from existing plans & renumber 1..N

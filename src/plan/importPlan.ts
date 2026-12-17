@@ -1,13 +1,17 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getDB, WEB_STORAGE_KEYS } from '../database/db';
-import { Exercise, PlanMeta, Routine, RoutineExercise, RoutineSet, WorkoutLog } from '../types';
-import { PlanFileV1 } from './planTypes';
+import { DeloadWindow, Exercise, PlanMeta, Routine, RoutineExercise, RoutineSet, WorkoutLog } from '../types';
+import { PlanFileV1, WeeklySchedule } from './planTypes';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
 import { PlanRepository } from '../database/repositories/planRepository';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { SettingsRepository } from '../database/repositories/settingsRepository';
-import { SETTINGS_KEYS } from '../database/repositories/cycleRepository';
+import {
+  PLAN_SCHEDULE_PREFIX,
+  SETTINGS_KEYS,
+  StoredPlanScheduleSnapshot,
+} from '../database/repositories/cycleRepository';
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
 import { DEFAULT_REST_RULES, getMinWorkingReps, resolveRestSeconds } from '../utils/restRules';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
@@ -279,6 +283,7 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
           if (matched) {
             idRemap.set(def.id, matched.id);
             if (matched.isCustom) {
+              // Intentionally preserve personalNote across plan updates/re-imports
               db.runSync(
                 `UPDATE exercises SET name = ?, category = ?, equipment = ?,
                  secondaryMuscles = COALESCE(?, secondaryMuscles),
@@ -446,7 +451,22 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
     }
   }
 
-  // 4. Activate plan & save cycle / weeklySchedule / rules / deloads settings
+  // 4. Snapshot outgoing active plan schedule before overwriting global settings
+  const outgoingPlanId = prevActivePlanId || (await PlanRepository.getActivePlan())?.id;
+  if (outgoingPlanId && outgoingPlanId !== planFile.plan.id) {
+    const [outgoingCycle, outgoingWeekly, outgoingDeloads] = await Promise.all([
+      SettingsRepository.getJSON<string[]>(SETTINGS_KEYS.CYCLE, []),
+      SettingsRepository.getJSON<WeeklySchedule | null>(SETTINGS_KEYS.WEEKLY_SCHEDULE, null),
+      SettingsRepository.getJSON<DeloadWindow[]>(SETTINGS_KEYS.DELOADS, []),
+    ]);
+    await SettingsRepository.setJSON(`${PLAN_SCHEDULE_PREFIX}${outgoingPlanId}`, {
+      cycle: Array.isArray(outgoingCycle) ? outgoingCycle : [],
+      weeklySchedule: hasWeeklySchedule(outgoingWeekly) ? outgoingWeekly : null,
+      deloads: Array.isArray(outgoingDeloads) ? outgoingDeloads : [],
+    } satisfies StoredPlanScheduleSnapshot);
+  }
+
+  // Activate new plan & save cycle / weeklySchedule / rules / deloads settings
   ExerciseRepository.invalidateCache();
   await PlanRepository.upsertAndActivate(newPlanMeta);
   await SettingsRepository.set(SETTINGS_KEYS.ACTIVE_PLAN_ID, planFile.plan.id);
@@ -467,6 +487,14 @@ export async function applyImport(planFile: PlanFileV1): Promise<void> {
   } else {
     await SettingsRepository.remove(SETTINGS_KEYS.WEEKLY_SCHEDULE);
   }
+
+  // Persist per-plan schedule snapshot so switching between plans restores exact schedule
+  const scheduleSnapshot: StoredPlanScheduleSnapshot = {
+    cycle: planFile.cycle,
+    weeklySchedule: hasWeeklySchedule(planFile.weeklySchedule) ? planFile.weeklySchedule : null,
+    deloads,
+  };
+  await SettingsRepository.setJSON(`${PLAN_SCHEDULE_PREFIX}${planFile.plan.id}`, scheduleSnapshot);
 
   await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(nextPointer));
   await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);

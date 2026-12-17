@@ -14,6 +14,14 @@ import {
 } from '../../utils/scheduleProjection';
 import { WeeklySchedule } from '../../plan/planTypes';
 
+export const PLAN_SCHEDULE_PREFIX = 'plan.schedule.';
+
+export interface StoredPlanScheduleSnapshot {
+  cycle: string[];
+  weeklySchedule: WeeklySchedule | null;
+  deloads: DeloadWindow[];
+}
+
 export const SETTINGS_KEYS = {
   ACTIVE_PLAN_ID: 'activePlanId',
   CYCLE: 'cycle',
@@ -405,5 +413,70 @@ export const CycleRepository = {
       }
     }
     return ordered;
+  },
+
+  savePlanSchedule: async (params: {
+    planId?: string;
+    cycle: string[];
+    weeklySchedule: WeeklySchedule | null;
+    deloads: DeloadWindow[];
+  }): Promise<void> => {
+    const { planId, cycle, weeklySchedule, deloads } = params;
+    await SettingsRepository.setJSON(SETTINGS_KEYS.CYCLE, cycle);
+    await SettingsRepository.setJSON(SETTINGS_KEYS.DELOADS, deloads);
+
+    const hasWeekly = hasWeeklySchedule(weeklySchedule);
+    if (hasWeekly && weeklySchedule) {
+      await SettingsRepository.setJSON(SETTINGS_KEYS.WEEKLY_SCHEDULE, weeklySchedule);
+    } else {
+      await SettingsRepository.remove(SETTINGS_KEYS.WEEKLY_SCHEDULE);
+    }
+
+    if (planId) {
+      const snapshot: StoredPlanScheduleSnapshot = {
+        cycle,
+        weeklySchedule: hasWeekly ? weeklySchedule : null,
+        deloads,
+      };
+      await SettingsRepository.setJSON(`${PLAN_SCHEDULE_PREFIX}${planId}`, snapshot);
+    }
+
+    let nextPointer = 0;
+    if (hasWeekly && weeklySchedule) {
+      const todaySlot = weeklySchedule[getWeekdayKey(getTodayDateString())];
+      const alignedIdx = todaySlot ? cycle.indexOf(todaySlot) : cycle.indexOf('rest');
+      nextPointer = alignedIdx >= 0 ? alignedIdx : 0;
+    } else if (cycle.length > 0) {
+      const currentPtr = await CycleRepository.getPointer();
+      nextPointer = currentPtr % cycle.length;
+    }
+
+    await SettingsRepository.set(SETTINGS_KEYS.CYCLE_POINTER, String(nextPointer));
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_REST_SHOWN_ON);
+    await SettingsRepository.remove(SETTINGS_KEYS.CYCLE_MANUAL_OVERRIDE_DATE);
+    await SettingsRepository.remove(SETTINGS_KEYS.DATE_OVERRIDES);
+    notifySync();
+  },
+
+  appendRoutineToCycle: async (routineId: string): Promise<void> => {
+    const cycle = await CycleRepository.getCycle();
+    if (cycle.includes(routineId)) return;
+
+    const nextCycle = [...cycle, routineId];
+    await SettingsRepository.setJSON(SETTINGS_KEYS.CYCLE, nextCycle);
+
+    const activePlanId = await SettingsRepository.get(SETTINGS_KEYS.ACTIVE_PLAN_ID);
+    if (activePlanId) {
+      const weeklySchedule = await CycleRepository.getWeeklySchedule();
+      const deloads = await CycleRepository.getDeloads();
+      const snapshot: StoredPlanScheduleSnapshot = {
+        cycle: nextCycle,
+        weeklySchedule: hasWeeklySchedule(weeklySchedule) ? weeklySchedule : null,
+        deloads,
+      };
+      await SettingsRepository.setJSON(`${PLAN_SCHEDULE_PREFIX}${activePlanId}`, snapshot);
+    }
+
+    notifySync();
   },
 };

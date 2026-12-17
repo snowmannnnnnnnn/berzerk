@@ -1,16 +1,23 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Keyboard } from 'react-native';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, Trophy, Flame, Dumbbell, Award, Zap } from 'lucide-react-native';
-import { ThemeColors } from '../theme/colors';
+import { ArrowLeft, Award, ChevronRight, History, Trophy, Save, SlidersHorizontal } from 'lucide-react-native';
+import { FontFamily, ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { Card } from '../components/Card';
 import { Badge } from '../components/Badge';
+import { Button } from '../components/Button';
 import { ChartLine } from '../components/ChartLine';
+import { KeyboardDoneBar } from '../components/KeyboardDoneBar';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
 import { PRRepository } from '../database/repositories/prRepository';
-import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
+import {
+  ExerciseSessionHistoryItem,
+  formatSessionSetsLine,
+  WorkoutLogRepository,
+} from '../database/repositories/workoutLogRepository';
+import { formatShortSessionDate } from '../utils/dateUtils';
 import { calculateRepMax } from '../utils/prCalculator';
 import { Exercise, PersonalRecord } from '../types';
 
@@ -25,17 +32,26 @@ export const ExerciseDetailScreen: React.FC = () => {
   const [exercise, setExercise] = useState<Exercise | null>(null);
   const [prs, setPrs] = useState<PersonalRecord[]>([]);
   const [historyData, setHistoryData] = useState<{ date: string; value: number }[]>([]);
+  const [sessions, setSessions] = useState<ExerciseSessionHistoryItem[]>([]);
+  const [personalNoteInput, setPersonalNoteInput] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteSavedMsg, setNoteSavedMsg] = useState(false);
 
   useEffect(() => {
     loadData();
   }, [exerciseId]);
 
   const loadData = async () => {
-    const ex = await ExerciseRepository.getById(exerciseId);
-    const records = await PRRepository.getByExercise(exerciseId);
-    const history = await WorkoutLogRepository.getExerciseHistory(exerciseId);
+    const [ex, records, history, sessionItems] = await Promise.all([
+      ExerciseRepository.getById(exerciseId),
+      PRRepository.getByExercise(exerciseId),
+      WorkoutLogRepository.getExerciseHistory(exerciseId),
+      WorkoutLogRepository.getExerciseSessionHistory(exerciseId, 30),
+    ]);
 
     setExercise(ex);
+    setPersonalNoteInput(ex?.personalNote || '');
+    setNoteSavedMsg(false);
     setPrs(records);
     setHistoryData(
       history.map((h) => ({
@@ -43,6 +59,23 @@ export const ExerciseDetailScreen: React.FC = () => {
         value: h.estimated1RM,
       }))
     );
+    setSessions(sessionItems);
+  };
+
+  const handleSavePersonalNote = async () => {
+    if (!exercise || savingNote) return;
+    setSavingNote(true);
+    setNoteSavedMsg(false);
+    Keyboard.dismiss();
+    try {
+      const cleaned = await ExerciseRepository.updatePersonalNote(exercise.id, personalNoteInput);
+      setExercise((prev) => (prev ? { ...prev, personalNote: cleaned } : prev));
+      setPersonalNoteInput(cleaned || '');
+      setNoteSavedMsg(true);
+      setTimeout(() => setNoteSavedMsg(false), 2000);
+    } finally {
+      setSavingNote(false);
+    }
   };
 
   const best1RM = prs.find((p) => p.prType === 'best_1rm')?.value || 0;
@@ -86,6 +119,39 @@ export const ExerciseDetailScreen: React.FC = () => {
           ) : null}
         </Card>
 
+        {/* Sticky Machine / Setup Note */}
+        <Card style={styles.setupCard}>
+          <View style={styles.setupHeader}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <SlidersHorizontal size={16} color={Colors.primary} />
+              <Text style={styles.setupTitle}>MY MACHINE / SETUP NOTE</Text>
+            </View>
+            {noteSavedMsg ? <Text style={styles.savedChip}>SAVED</Text> : null}
+          </View>
+          <TextInput
+            style={styles.setupInput}
+            placeholder="e.g. Seat notch 3 · Pin 4 · Narrow neutral grip"
+            placeholderTextColor={Colors.textMuted}
+            multiline
+            value={personalNoteInput}
+            onChangeText={(t) => {
+              setPersonalNoteInput(t);
+              if (noteSavedMsg) setNoteSavedMsg(false);
+            }}
+          />
+          <View style={styles.setupActions}>
+            <Text style={styles.setupHint}>Follows this exercise across all workouts &amp; plans</Text>
+            <Button
+              title={savingNote ? 'Saving...' : 'Save Note'}
+              size="sm"
+              variant="primary"
+              icon={<Save size={13} color={Colors.buttonText} />}
+              loading={savingNote}
+              onPress={handleSavePersonalNote}
+            />
+          </View>
+        </Card>
+
         {/* PR Milestones Card */}
         <Card style={styles.prCard}>
           <View style={styles.prCardHeader}>
@@ -121,6 +187,61 @@ export const ExerciseDetailScreen: React.FC = () => {
           />
         </Card>
 
+        {/* Past Sessions Log */}
+        <View style={styles.sessionsHeaderRow}>
+          <View style={styles.sessionsTitleGroup}>
+            <History size={14} color={Colors.textSecondary} />
+            <Text style={styles.sectionHeader}>PAST SESSIONS</Text>
+          </View>
+          <Text style={styles.sessionsCountText}>{sessions.length} logged</Text>
+        </View>
+
+        {sessions.length === 0 ? (
+          <Card style={styles.emptySessionsCard}>
+            <Text style={styles.emptySessionsText}>
+              No sessions logged for this exercise yet.
+            </Text>
+          </Card>
+        ) : (
+          <Card style={styles.sessionsCard}>
+            {sessions.map((s, idx) => (
+              <TouchableOpacity
+                key={s.workoutLogId}
+                style={[styles.sessionRow, idx > 0 && styles.tableRowBorder]}
+                activeOpacity={0.75}
+                onPress={() =>
+                  navigation.navigate('CalendarDay', {
+                    dateString: s.date,
+                    editLogId: s.workoutLogId,
+                  })
+                }
+              >
+                <View style={styles.sessionTopRow}>
+                  <Text style={styles.sessionTitle} numberOfLines={1}>
+                    {formatShortSessionDate(s.date)} · {s.workoutName}
+                  </Text>
+                  <View style={styles.sessionMetaRight}>
+                    {s.hasPr ? (
+                      <View style={styles.sessionPrChip}>
+                        <Award size={10} color={Colors.gold} />
+                        <Text style={styles.sessionPrText}>PR</Text>
+                      </View>
+                    ) : null}
+                    {s.best1RM > 0 ? (
+                      <Text style={styles.sessionE1rm}>e1RM {s.best1RM} kg</Text>
+                    ) : null}
+                    <ChevronRight size={14} color={Colors.textMuted} />
+                  </View>
+                </View>
+
+                <Text style={styles.sessionSetsLine}>
+                  {formatSessionSetsLine(s.sets)}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </Card>
+        )}
+
         {/* Rep Max Breakdown Table */}
         <Text style={styles.sectionHeader}>CALCULATED REP MAXES</Text>
         <Card style={styles.tableCard}>
@@ -134,6 +255,7 @@ export const ExerciseDetailScreen: React.FC = () => {
           ))}
         </Card>
       </ScrollView>
+      <KeyboardDoneBar label="Setup Note" />
     </View>
   );
 };
@@ -269,5 +391,128 @@ const createStyles = (Colors: ThemeColors) =>
     fontSize: 15,
     fontWeight: '800',
     color: Colors.primary,
+  },
+  setupCard: {
+    padding: 16,
+    gap: 10,
+  },
+  setupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  setupTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.primary,
+    letterSpacing: 0.7,
+  },
+  savedChip: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: Colors.success,
+    letterSpacing: 0.8,
+  },
+  setupInput: {
+    minHeight: 68,
+    backgroundColor: Colors.inputBg,
+    borderWidth: 1,
+    borderColor: Colors.inputBorder,
+    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: Colors.text,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlignVertical: 'top',
+  },
+  setupActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  setupHint: {
+    flex: 1,
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  sessionsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  sessionsTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sessionsCountText: {
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  emptySessionsCard: {
+    padding: 16,
+    alignItems: 'center',
+  },
+  emptySessionsText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+  },
+  sessionsCard: {
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+  },
+  sessionRow: {
+    paddingVertical: 12,
+    gap: 4,
+  },
+  sessionTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  sessionTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.text,
+  },
+  sessionMetaRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sessionPrChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: Colors.goldGlow,
+    borderWidth: 1,
+    borderColor: Colors.gold,
+    borderRadius: 3,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  sessionPrText: {
+    fontFamily: FontFamily.monoBold,
+    fontSize: 9,
+    color: Colors.gold,
+  },
+  sessionE1rm: {
+    fontFamily: FontFamily.monoBold,
+    fontSize: 11,
+    color: Colors.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  sessionSetsLine: {
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 12,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
 });

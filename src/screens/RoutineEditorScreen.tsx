@@ -12,7 +12,18 @@ import {
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Save, Plus, Trash2, ArrowLeft, Check, Search, X } from 'lucide-react-native';
+import {
+  Save,
+  Plus,
+  Trash2,
+  ArrowLeft,
+  Check,
+  Search,
+  X,
+  ChevronUp,
+  ChevronDown,
+  RefreshCw,
+} from 'lucide-react-native';
 import { getContrastTextColor } from '../theme/palettes';
 import { ThemeColors } from '../theme/colors';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
@@ -21,13 +32,21 @@ import { Button } from '../components/Button';
 import { KeyboardDoneBar, useKeyboardHeight } from '../components/KeyboardDoneBar';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { OnlineSearchFooter } from '../components/OnlineSearchFooter';
+import { SwapExerciseModal } from '../components/SwapExerciseModal';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
 import { CycleRepository } from '../database/repositories/cycleRepository';
+import { PlanRepository } from '../database/repositories/planRepository';
+import { syncBerzerkWidgets } from '../widgets/syncWidgets';
 import { formatRestShort, resolveRestSeconds } from '../utils/restRules';
 import { filterAndRankExercises } from '../utils/exerciseSearch';
-import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
-import { Exercise, RestRules, RoutineExercise, RoutineSet } from '../types';
+import {
+  getGroupName,
+  getGroupStyle,
+  resolveSplitIcon,
+  SPLIT_ICON_OPTIONS,
+} from '../utils/workoutGroups';
+import { Exercise, RestRules, RoutineExercise, RoutineSet, SplitIconKey } from '../types';
 
 const ROUTINE_PICKER_PAGE_SIZE = 40;
 
@@ -44,13 +63,19 @@ export const RoutineEditorScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
   const routineId: string | undefined = route.params?.routineId;
+  const routePlanId: string | undefined = route.params?.planId;
 
+  const [targetPlanId, setTargetPlanId] = useState<string | undefined>(routePlanId);
+  const [targetPlanName, setTargetPlanName] = useState<string | undefined>(undefined);
+  const [addToActiveCycle, setAddToActiveCycle] = useState(true);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [colorHex, setColorHex] = useState(Colors.primary);
+  const [iconKey, setIconKey] = useState<SplitIconKey | undefined>(undefined);
   const [routineExercises, setRoutineExercises] = useState<EditableRoutineExercise[]>([]);
   const [restRules, setRestRules] = useState<RestRules | undefined>(undefined);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [swapIndex, setSwapIndex] = useState<number | null>(null);
 
   const [pickerVisible, setPickerVisible] = useState(false);
   const [allExercises, setAllExercises] = useState<Exercise[]>([]);
@@ -89,15 +114,26 @@ export const RoutineEditorScreen: React.FC = () => {
   }, [searchQuery]);
 
   const loadData = async () => {
-    const rules = await CycleRepository.getRestRules();
+    const [rules, activePlan] = await Promise.all([
+      CycleRepository.getRestRules(),
+      PlanRepository.getActivePlan(),
+    ]);
     setRestRules(rules);
+
+    if (!routineId) {
+      const resolvedId = routePlanId || activePlan?.id;
+      setTargetPlanId(resolvedId);
+      setTargetPlanName(activePlan?.id === resolvedId ? activePlan?.name : undefined);
+    }
 
     if (routineId) {
       const routine = await RoutineRepository.getById(routineId);
       if (routine) {
+        setTargetPlanId(routine.planId);
         setName(routine.name);
         setDescription(routine.description || '');
         setColorHex(routine.colorHex || Colors.primary);
+        setIconKey(routine.iconKey || undefined);
         setRoutineExercises(
           (routine.exercises || []).map((re) => ({
             exerciseId: re.exerciseId,
@@ -142,6 +178,33 @@ export const RoutineEditorScreen: React.FC = () => {
     setRoutineExercises((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const handleMoveExercise = (index: number, delta: -1 | 1) => {
+    setRoutineExercises((prev) => {
+      const targetIdx = index + delta;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIdx, 0, moved);
+      return next.map((item, idx) => ({ ...item, orderIndex: idx }));
+    });
+  };
+
+  const handleSwapRoutineExercise = (newExercise: Exercise) => {
+    if (swapIndex === null) return;
+    setRoutineExercises((prev) => {
+      const next = [...prev];
+      const current = next[swapIndex];
+      if (!current) return prev;
+      next[swapIndex] = {
+        ...current,
+        exerciseId: newExercise.id,
+        exercise: newExercise,
+      };
+      return next;
+    });
+    setSwapIndex(null);
+  };
+
   const updateExerciseParam = (index: number, field: keyof EditableRoutineExercise, value: any) => {
     setRoutineExercises((prev) => {
       const next = [...prev];
@@ -164,12 +227,14 @@ export const RoutineEditorScreen: React.FC = () => {
     const group = getGroupName(name);
     const grpColor = getGroupStyle(group).color;
 
-    await RoutineRepository.save({
+    const saved = await RoutineRepository.save({
       id: routineId,
+      planId: routineId ? undefined : targetPlanId,
       name: name.trim(),
       description: description.trim(),
       targetSplit: group,
       colorHex: colorHex || grpColor,
+      iconKey,
       exercises: routineExercises.map((re, idx) => {
         const targetSets = Math.max(1, Number(re.targetSets) || 3);
         const minR = Math.max(1, Number(re.targetRepsMin) || 8);
@@ -204,11 +269,21 @@ export const RoutineEditorScreen: React.FC = () => {
       }),
     });
 
+    if (!routineId && addToActiveCycle) {
+      await CycleRepository.appendRoutineToCycle(saved.id);
+    }
+    syncBerzerkWidgets().catch(() => {});
+
     navigation.goBack();
   };
 
   const colorOptions = Array.from(new Set(Colors.splitColors));
   const groupPreview = name.trim() ? getGroupName(name) : 'Workout';
+  const activeAccent = colorHex || Colors.primary;
+  const AutoLogoIcon = resolveSplitIcon(undefined, name || 'Workout');
+  const activeLogoLabel = iconKey
+    ? SPLIT_ICON_OPTIONS.find((opt) => opt.key === iconKey)?.label || 'Custom'
+    : 'Auto';
 
   const allFilteredPicker = useMemo(() => {
     if (!pickerVisible) return [];
@@ -291,6 +366,93 @@ export const RoutineEditorScreen: React.FC = () => {
               </TouchableOpacity>
             ))}
           </View>
+
+          <View style={styles.labelRow}>
+            <Text style={styles.fieldLabel}>WORKOUT LOGO</Text>
+            <Text style={[styles.groupPreview, { color: activeAccent }]}>{activeLogoLabel}</Text>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.iconPickerRow}
+          >
+            <TouchableOpacity
+              style={[
+                styles.iconOptionTile,
+                !iconKey && [
+                  styles.iconOptionTileSelected,
+                  { borderColor: activeAccent, backgroundColor: Colors.primarySoft },
+                ],
+              ]}
+              onPress={() => setIconKey(undefined)}
+              activeOpacity={0.78}
+            >
+              <AutoLogoIcon
+                size={20}
+                color={!iconKey ? activeAccent : Colors.textSecondary}
+                strokeWidth={2}
+              />
+              <Text
+                style={[
+                  styles.iconOptionLabel,
+                  !iconKey && [styles.iconOptionLabelSelected, { color: activeAccent }],
+                ]}
+              >
+                Auto
+              </Text>
+            </TouchableOpacity>
+
+            {SPLIT_ICON_OPTIONS.map((opt) => {
+              const selected = iconKey === opt.key;
+              const OptIcon = opt.icon;
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  style={[
+                    styles.iconOptionTile,
+                    selected && [
+                      styles.iconOptionTileSelected,
+                      { borderColor: activeAccent, backgroundColor: Colors.primarySoft },
+                    ],
+                  ]}
+                  onPress={() => setIconKey(opt.key)}
+                  activeOpacity={0.78}
+                >
+                  <OptIcon
+                    size={20}
+                    color={selected ? activeAccent : Colors.textSecondary}
+                    strokeWidth={2}
+                  />
+                  <Text
+                    style={[
+                      styles.iconOptionLabel,
+                      selected && [styles.iconOptionLabelSelected, { color: activeAccent }],
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          {!routineId && targetPlanId ? (
+            <TouchableOpacity
+              style={styles.cycleToggleRow}
+              onPress={() => setAddToActiveCycle((v) => !v)}
+              activeOpacity={0.8}
+            >
+              <View style={[styles.cycleCheck, addToActiveCycle && styles.cycleCheckOn]}>
+                {addToActiveCycle ? <Check size={12} color={Colors.buttonText} strokeWidth={3} /> : null}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cycleToggleTitle}>Add to active plan cycle</Text>
+                <Text style={styles.cycleToggleSub} numberOfLines={1}>
+                  {targetPlanName ? `Appends day to ${targetPlanName}` : 'Includes this day in rotation & exports'}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ) : null}
         </Card>
 
         <View style={styles.exerciseSectionHeader}>
@@ -315,9 +477,37 @@ export const RoutineEditorScreen: React.FC = () => {
                   {re.exercise?.category} • {re.exercise?.equipment}
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => handleRemoveExercise(index)} style={styles.deleteExBtn}>
-                <Trash2 size={16} color={Colors.danger} />
-              </TouchableOpacity>
+              <View style={styles.exHeaderTools}>
+                <TouchableOpacity
+                  onPress={() => handleMoveExercise(index, -1)}
+                  disabled={index === 0}
+                  style={[styles.exToolBtn, index === 0 && styles.exToolBtnDisabled]}
+                >
+                  <ChevronUp size={15} color={index === 0 ? Colors.textDisabled : Colors.textSecondary} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => handleMoveExercise(index, 1)}
+                  disabled={index === routineExercises.length - 1}
+                  style={[
+                    styles.exToolBtn,
+                    index === routineExercises.length - 1 && styles.exToolBtnDisabled,
+                  ]}
+                >
+                  <ChevronDown
+                    size={15}
+                    color={index === routineExercises.length - 1 ? Colors.textDisabled : Colors.textSecondary}
+                  />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setSwapIndex(index)}
+                  style={styles.exToolBtn}
+                >
+                  <RefreshCw size={14} color={Colors.primary} />
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => handleRemoveExercise(index)} style={styles.deleteExBtn}>
+                  <Trash2 size={16} color={Colors.danger} />
+                </TouchableOpacity>
+              </View>
             </View>
 
             <View style={styles.paramsGrid}>
@@ -448,6 +638,13 @@ export const RoutineEditorScreen: React.FC = () => {
           </View>
         </View>
       </Modal>
+      <SwapExerciseModal
+        visible={swapIndex !== null}
+        onClose={() => setSwapIndex(null)}
+        currentExercise={swapIndex !== null ? routineExercises[swapIndex]?.exercise : undefined}
+        allowPermanentUpdate={false}
+        onSelectSwap={(ex) => handleSwapRoutineExercise(ex)}
+      />
       <KeyboardDoneBar label="Routine targets" />
     </View>
   );
@@ -566,6 +763,33 @@ const createStyles = (Colors: ThemeColors) =>
     borderWidth: 2,
     borderColor: '#FFFFFF',
   },
+  iconPickerRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  iconOptionTile: {
+    minWidth: 60,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  iconOptionTileSelected: {
+    borderWidth: 1.5,
+  },
+  iconOptionLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+  },
+  iconOptionLabelSelected: {
+    fontWeight: '800',
+  },
   exerciseSectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -611,6 +835,54 @@ const createStyles = (Colors: ThemeColors) =>
   },
   deleteExBtn: {
     padding: 6,
+  },
+  exHeaderTools: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  exToolBtn: {
+    padding: 6,
+    borderRadius: 6,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+  },
+  exToolBtnDisabled: {
+    opacity: 0.45,
+  },
+  cycleToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 4,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: Colors.cardBorder,
+  },
+  cycleCheck: {
+    width: 20,
+    height: 20,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: Colors.borderLight,
+    backgroundColor: Colors.inputBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cycleCheckOn: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  cycleToggleTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.text,
+  },
+  cycleToggleSub: {
+    fontSize: 11,
+    color: Colors.textSecondary,
+    marginTop: 1,
   },
   paramsGrid: {
     flexDirection: 'row',

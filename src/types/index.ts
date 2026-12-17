@@ -47,6 +47,7 @@ export interface Exercise {
   movementPattern?: MovementPattern;
   equipment: EquipmentType;
   instructions?: string;
+  personalNote?: string;
   isCustom: boolean;
   createdAt: string;
 }
@@ -77,6 +78,16 @@ export interface RoutineExercise {
   sets?: RoutineSet[];
 }
 
+export type SplitIconKey =
+  | 'push'
+  | 'pull'
+  | 'legs'
+  | 'arms'
+  | 'shoulders'
+  | 'core'
+  | 'cardio'
+  | 'full';
+
 export interface Routine {
   id: string;
   planId?: string;
@@ -84,6 +95,7 @@ export interface Routine {
   name: string;
   description?: string;
   colorHex?: string;
+  iconKey?: SplitIconKey;
   targetSplit?: string;
   createdAt: string;
   updatedAt: string;

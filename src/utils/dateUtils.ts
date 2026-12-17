@@ -23,6 +23,23 @@ export const formatDate = (dateString: string): string => {
   });
 };
 
+export const formatShortSessionDate = (dateString: string): string => {
+  if (!dateString) return '';
+  const date = parseLocalDate(dateString);
+  const currentYear = new Date().getFullYear();
+  if (date.getFullYear() !== currentYear) {
+    return date.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+  });
+};
+
 export const formatFriendlyDate = (dateString: string): string => {
   if (!dateString) return '';
   const date = parseLocalDate(dateString);

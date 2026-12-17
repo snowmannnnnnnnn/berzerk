@@ -19,14 +19,20 @@ export const ExerciseRepository = {
     if (Platform.OS === 'web') {
       const json = await AsyncStorage.getItem(WEB_STORAGE_KEYS.EXERCISES);
       const list: Exercise[] = json ? JSON.parse(json) : [];
-      cachedAll = list.sort((a, b) => a.name.localeCompare(b.name));
+      cachedAll = list
+        .map((r) => ({ ...r, isCustom: Boolean(r.isCustom), personalNote: r.personalNote || undefined }))
+        .sort((a, b) => a.name.localeCompare(b.name));
       return cachedAll;
     }
 
     const db = getDB();
     if (!db) return [];
     const rows = db.getAllSync<Exercise>(`SELECT * FROM exercises ORDER BY name ASC;`);
-    cachedAll = rows.map((r) => ({ ...r, isCustom: Boolean(r.isCustom) }));
+    cachedAll = rows.map((r) => ({
+      ...r,
+      isCustom: Boolean(r.isCustom),
+      personalNote: r.personalNote || undefined,
+    }));
     return cachedAll;
   },
 
@@ -104,7 +110,9 @@ export const ExerciseRepository = {
     const db = getDB();
     if (!db) return null;
     const row = db.getFirstSync<Exercise>(`SELECT * FROM exercises WHERE id = ?;`, [id]);
-    return row ? { ...row, isCustom: Boolean(row.isCustom) } : null;
+    return row
+      ? { ...row, isCustom: Boolean(row.isCustom), personalNote: row.personalNote || undefined }
+      : null;
   },
 
   search: async (query: string, category?: MuscleGroup, equipment?: EquipmentType): Promise<Exercise[]> => {
@@ -153,5 +161,25 @@ export const ExerciseRepository = {
 
     ExerciseRepository.invalidateCache();
     return newEx;
+  },
+
+  updatePersonalNote: async (exerciseId: string, note: string): Promise<string | undefined> => {
+    const trimmed = note.trim();
+    const clean = trimmed.length > 0 ? trimmed : undefined;
+
+    if (Platform.OS === 'web') {
+      const all = await ExerciseRepository.getAll();
+      const next = all.map((e) => (e.id === exerciseId ? { ...e, personalNote: clean } : e));
+      await AsyncStorage.setItem(WEB_STORAGE_KEYS.EXERCISES, JSON.stringify(next));
+      ExerciseRepository.invalidateCache();
+      return clean;
+    }
+
+    const db = getDB();
+    if (db) {
+      db.runSync(`UPDATE exercises SET personalNote = ? WHERE id = ?;`, [clean || null, exerciseId]);
+    }
+    ExerciseRepository.invalidateCache();
+    return clean;
   },
 };

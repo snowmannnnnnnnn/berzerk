@@ -188,8 +188,13 @@ export async function createBackupPayload(): Promise<BerzerkBackupV1> {
       exportedAt,
       appVersion: '1.0.0',
       tables: {
-        // Export custom/non-catalog exercises plus any referenced ones to keep files lean
-        exercises: exercises.filter((e) => Boolean(e.isCustom) || !asString(e.id).startsWith('ex_fdb_')),
+        // Export custom/non-catalog exercises or built-ins with sticky setup notes to keep files lean
+        exercises: exercises.filter(
+          (e) =>
+            Boolean(e.isCustom) ||
+            !asString(e.id).startsWith('ex_fdb_') ||
+            Boolean(asNullableString(e.personalNote))
+        ),
         plans,
         routines,
         routine_exercises: routineExercises,
@@ -209,11 +214,12 @@ export async function createBackupPayload(): Promise<BerzerkBackupV1> {
     throw new Error('Local SQLite database unavailable.');
   }
 
-  // Export custom exercises + any exercise referenced by routines/logs/PRs (seed catalog re-hydrates automatically)
+  // Export custom exercises, exercises with sticky setup notes, or any referenced by routines/logs/PRs
   const exercises = db.getAllSync<Record<string, unknown>>(`
     SELECT * FROM exercises
     WHERE isCustom = 1
        OR id NOT LIKE 'ex_fdb_%'
+       OR (personalNote IS NOT NULL AND personalNote != '')
        OR id IN (SELECT DISTINCT exerciseId FROM routine_exercises)
        OR id IN (SELECT DISTINCT exerciseId FROM set_logs)
        OR id IN (SELECT DISTINCT exerciseId FROM personal_records);
@@ -540,10 +546,10 @@ export async function restoreBackupPayload(backup: BerzerkBackupV1): Promise<voi
         seedStmt.finalizeSync();
       }
 
-      // 2. Restore backup exercises (custom + overrides)
+      // 2. Restore backup exercises (custom + overrides + sticky personal setup notes)
       const exStmt = db.prepareSync(`
-        INSERT OR REPLACE INTO exercises (id, name, category, secondaryMuscles, movementPattern, equipment, instructions, isCustom, createdAt)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+        INSERT OR REPLACE INTO exercises (id, name, category, secondaryMuscles, movementPattern, equipment, instructions, personalNote, isCustom, createdAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       `);
       try {
         for (const ex of t.exercises) {
@@ -558,6 +564,7 @@ export async function restoreBackupPayload(backup: BerzerkBackupV1): Promise<voi
             asNullableString(ex.movementPattern),
             asString(ex.equipment, 'Other'),
             asNullableString(ex.instructions),
+            asNullableString(ex.personalNote),
             asBoolInt(ex.isCustom, 0),
             asString(ex.createdAt, now),
           ]);
@@ -592,8 +599,8 @@ export async function restoreBackupPayload(backup: BerzerkBackupV1): Promise<voi
 
       // 4. Routines
       const rStmt = db.prepareSync(`
-        INSERT OR REPLACE INTO routines (id, planId, isArchived, name, description, colorHex, targetSplit, createdAt, updatedAt)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+        INSERT OR REPLACE INTO routines (id, planId, isArchived, name, description, colorHex, iconKey, targetSplit, createdAt, updatedAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
       `);
       try {
         for (const r of t.routines) {
@@ -606,6 +613,7 @@ export async function restoreBackupPayload(backup: BerzerkBackupV1): Promise<voi
             asString(r.name, 'Routine'),
             asNullableString(r.description),
             asNullableString(r.colorHex),
+            asNullableString(r.iconKey),
             asNullableString(r.targetSplit),
             asString(r.createdAt, now),
             asString(r.updatedAt, now),

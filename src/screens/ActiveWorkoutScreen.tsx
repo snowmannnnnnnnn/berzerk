@@ -12,6 +12,7 @@ import {
   Platform,
   useWindowDimensions,
   Keyboard,
+  KeyboardAvoidingView,
   AppState,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -43,12 +44,13 @@ import { PlateCalculatorModal } from '../components/PlateCalculatorModal';
 import { SwapExerciseModal } from '../components/SwapExerciseModal';
 import { SwipeableSetRow } from '../components/SwipeableSetRow';
 import { OnlineSearchFooter } from '../components/OnlineSearchFooter';
+import { ExerciseHistoryPeekModal } from '../components/ExerciseHistoryPeekModal';
 import { RoutineRepository } from '../database/repositories/routineRepository';
 import { ExerciseRepository } from '../database/repositories/exerciseRepository';
 import { WorkoutLogRepository } from '../database/repositories/workoutLogRepository';
 import { ExercisePRHit, PRRepository } from '../database/repositories/prRepository';
 import { CycleRepository } from '../database/repositories/cycleRepository';
-import { calculate1RM, calculateSetVolume, formatVolume } from '../utils/prCalculator';
+import { calculate1RM, calculateSetVolume } from '../utils/prCalculator';
 import {
   formatCountdown,
   formatElapsedTime,
@@ -181,8 +183,9 @@ interface ExerciseCardProps {
   onStopRest: () => void;
   onChangeRestDuration: (exIdx: number, sec: number) => void;
   onPastePrevious: (exIdx: number) => void;
-  onOpenNotes: (title: string, notes: string) => void;
+  onOpenNotes: (exIdx: number) => void;
   onOpenSwap: (exIdx: number) => void;
+  onPeekExercise: (exIdx: number) => void;
   onUpdateSetField: (exIdx: number, setIdx: number, field: 'reps' | 'weight', val: string) => void;
   onAddSet: (exIdx: number) => void;
   onRemoveSet: (exIdx: number, setIdx: number) => void;
@@ -204,6 +207,7 @@ const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(
     onPastePrevious,
     onOpenNotes,
     onOpenSwap,
+    onPeekExercise,
     onUpdateSetField,
     onAddSet,
     onRemoveSet,
@@ -217,23 +221,6 @@ const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(
       [exItem.sets]
     );
 
-    const { exVolume, prevExVolume } = useMemo(() => {
-      let vol = 0;
-      let prevVol = 0;
-      for (const s of exItem.sets) {
-        const reps = parseInt(s.reps, 10) || 0;
-        const weight = parseFloat(s.weight) || 0;
-        if (reps > 0 && weight > 0) {
-          vol += calculateSetVolume(weight, reps);
-        }
-        if (s.previousReps && s.previousReps > 0 && s.previousWeight && s.previousWeight > 0) {
-          prevVol += calculateSetVolume(s.previousWeight, s.previousReps);
-        }
-      }
-      return { exVolume: vol, prevExVolume: prevVol };
-    }, [exItem.sets]);
-
-    const volDelta = Math.round(exVolume - prevExVolume);
     const handleStart = useCallback(() => onStartRest(exIdx), [onStartRest, exIdx]);
     const handleChangeDur = useCallback(
       (sec: number) => onChangeRestDuration(exIdx, sec),
@@ -245,28 +232,31 @@ const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(
         {/* Exercise Header */}
         <View style={styles.exerciseHeader}>
           <View style={styles.exTitleContainer}>
-            <Text style={styles.exNameText}>{exItem.exercise.name}</Text>
+            <TouchableOpacity
+              onPress={() => onPeekExercise(exIdx)}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={`View history for ${exItem.exercise.name}`}
+            >
+              <Text style={styles.exNameText}>{exItem.exercise.name}</Text>
+            </TouchableOpacity>
             {exItem.model && !/^\d+\s*sets?/i.test(exItem.model.trim()) ? (
               <Text style={styles.exMetaLine}>{exItem.model.toUpperCase()}</Text>
             ) : null}
             <Text style={styles.exCategoryText}>
               {exItem.exercise.category} • {exItem.exercise.equipment}
             </Text>
-            <View style={styles.exVolumeRow}>
-              <Text style={styles.exVolumeText}>Vol: {formatVolume(exVolume)}</Text>
-              {exVolume > 0 && prevExVolume > 0 ? (
-                <Text
-                  style={[
-                    styles.exVolumeDelta,
-                    volDelta >= 0 ? styles.exVolumeDeltaPos : styles.exVolumeDeltaNeg,
-                  ]}
-                >
-                  ({volDelta >= 0 ? `+${volDelta}` : volDelta} kg)
+            {exItem.exercise.personalNote ? (
+              <TouchableOpacity
+                style={styles.setupNoteChip}
+                onPress={() => onOpenNotes(exIdx)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.setupNoteChipText} numberOfLines={1}>
+                  SETUP: {exItem.exercise.personalNote}
                 </Text>
-              ) : prevExVolume > 0 ? (
-                <Text style={styles.exVolumePrev}>Prev: {formatVolume(prevExVolume)}</Text>
-              ) : null}
-            </View>
+              </TouchableOpacity>
+            ) : null}
           </View>
 
           <View style={styles.exHeaderRightCol}>
@@ -291,14 +281,25 @@ const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(
                 )}
               </TouchableOpacity>
 
-              {noteBody ? (
-                <TouchableOpacity
-                  style={styles.iconActionBtn}
-                  onPress={() => onOpenNotes(exItem.exercise.name, noteBody)}
-                >
-                  <FileText size={16} color={Colors.sky} />
-                </TouchableOpacity>
-              ) : null}
+              <TouchableOpacity
+                style={[
+                  styles.iconActionBtn,
+                  Boolean(exItem.exercise.personalNote) && styles.iconActionBtnSetup,
+                ]}
+                onPress={() => onOpenNotes(exIdx)}
+                accessibilityLabel="Exercise setup and coaching notes"
+              >
+                <FileText
+                  size={16}
+                  color={
+                    exItem.exercise.personalNote
+                      ? Colors.primary
+                      : noteBody
+                      ? Colors.sky
+                      : Colors.textSecondary
+                  }
+                />
+              </TouchableOpacity>
 
               <TouchableOpacity
                 style={styles.iconActionBtn}
@@ -435,7 +436,15 @@ export const ActiveWorkoutScreen: React.FC = () => {
   const [targetPlateWeight] = useState(100);
   const [swapModalVisible, setSwapModalVisible] = useState(false);
   const [swapTargetIndex, setSwapTargetIndex] = useState<number | null>(null);
-  const [notesModalData, setNotesModalData] = useState<{ title: string; notes: string } | null>(null);
+  const [notesModalData, setNotesModalData] = useState<{
+    exIdx: number;
+    exerciseId: string;
+    title: string;
+    coachingNotes: string;
+  } | null>(null);
+  const [personalNoteDraft, setPersonalNoteDraft] = useState('');
+  const [savingSetupNote, setSavingSetupNote] = useState(false);
+  const [peekExercise, setPeekExercise] = useState<Exercise | null>(null);
   const [addExModalVisible, setAddExModalVisible] = useState(false);
   const [exSearch, setExSearch] = useState('');
   const [debouncedExSearch, setDebouncedExSearch] = useState('');
@@ -445,6 +454,8 @@ export const ActiveWorkoutScreen: React.FC = () => {
 
   // Finish & Alerts
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
+  const statusToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Keep latest draft snapshot in a ref so AppState background listener can flush immediately
   const latestDraftRef = useRef<ActiveWorkoutDraft | null>(null);
@@ -474,6 +485,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
     return () => {
       if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
       if (pasteTimerRef.current) clearTimeout(pasteTimerRef.current);
+      if (statusToastTimerRef.current) clearTimeout(statusToastTimerRef.current);
     };
   }, []);
 
@@ -1147,12 +1159,13 @@ export const ActiveWorkoutScreen: React.FC = () => {
     });
   };
 
-  const handleSwapExercise = async (newExercise: Exercise) => {
+  const handleSwapExercise = async (newExercise: Exercise, updatePlanPermanently = false) => {
     if (swapTargetIndex === null) return;
     clearPendingUndo();
     const prevSets = await WorkoutLogRepository.getPreviousSetsForExercise(newExercise.id);
     const updated = [...activeExercises];
     const target = updated[swapTargetIndex];
+    if (!target) return;
 
     const workingMin = getMinWorkingReps(
       target.sets.map((s) => ({ setType: 'N', repsMin: s.targetRepsMin })),
@@ -1179,7 +1192,19 @@ export const ActiveWorkoutScreen: React.FC = () => {
     draftDirtyRef.current = true;
     setActiveExercises(updated);
     setSwapTargetIndex(null);
-    setHasSessionEdits(true);
+
+    if (updatePlanPermanently && target.routineExerciseId) {
+      await RoutineRepository.swapRoutineExercise(target.routineExerciseId, newExercise.id, newRest);
+      syncBerzerkWidgets().catch(() => {});
+      setStatusToast(`Plan updated → ${newExercise.name}`);
+      if (statusToastTimerRef.current) clearTimeout(statusToastTimerRef.current);
+      statusToastTimerRef.current = setTimeout(() => {
+        statusToastTimerRef.current = null;
+        setStatusToast(null);
+      }, 2500);
+    } else {
+      setHasSessionEdits(true);
+    }
   };
 
   const handleAddExerciseToWorkout = async (exercise: Exercise) => {
@@ -1213,13 +1238,52 @@ export const ActiveWorkoutScreen: React.FC = () => {
   };
 
   const handleOpenRestModal = useCallback(() => setRestModalVisible(true), []);
-  const handleOpenNotesModal = useCallback(
-    (title: string, notes: string) => setNotesModalData({ title, notes }),
-    []
-  );
+  const handleOpenNotesModal = useCallback((exIdx: number) => {
+    const exItem = latestDraftRef.current?.activeExercises[exIdx];
+    if (!exItem) return;
+    const coachingNotes = [exItem.notes, exItem.exercise.instructions].filter(Boolean).join('\n\n');
+    setPersonalNoteDraft(exItem.exercise.personalNote || '');
+    setNotesModalData({
+      exIdx,
+      exerciseId: exItem.exercise.id,
+      title: exItem.exercise.name,
+      coachingNotes,
+    });
+  }, []);
+
+  const handleSaveSetupNote = async (overrideText?: string) => {
+    if (!notesModalData || savingSetupNote) return;
+    setSavingSetupNote(true);
+    try {
+      const targetText = overrideText !== undefined ? overrideText : personalNoteDraft;
+      const cleaned = await ExerciseRepository.updatePersonalNote(
+        notesModalData.exerciseId,
+        targetText
+      );
+      draftDirtyRef.current = true;
+      setActiveExercises((prev) =>
+        prev.map((item) =>
+          item.exercise.id === notesModalData.exerciseId
+            ? { ...item, exercise: { ...item.exercise, personalNote: cleaned } }
+            : item
+        )
+      );
+      setPersonalNoteDraft(cleaned || '');
+      setNotesModalData(null);
+    } finally {
+      setSavingSetupNote(false);
+    }
+  };
   const handleOpenSwapModal = useCallback((exIdx: number) => {
     setSwapTargetIndex(exIdx);
     setSwapModalVisible(true);
+  }, []);
+
+  const handlePeekExercise = useCallback((exIdx: number) => {
+    const exItem = latestDraftRef.current?.activeExercises[exIdx];
+    if (!exItem) return;
+    Keyboard.dismiss();
+    setPeekExercise(exItem.exercise);
   }, []);
 
   const handleFinishWorkout = async () => {
@@ -1236,14 +1300,29 @@ export const ActiveWorkoutScreen: React.FC = () => {
         ? await WorkoutLogRepository.getLastLogForRoutine(activeRoutineId)
         : null;
 
-    const prevExStats = new Map<string, { volume: number; best1RM: number }>();
+    const prevExStats = new Map<
+      string,
+      { volume: number; best1RM: number; topWeight: number; topReps: number }
+    >();
     if (prevRoutineLog?.sets) {
       for (const ps of prevRoutineLog.sets) {
         if (!ps.isCompleted) continue;
-        const curr = prevExStats.get(ps.exerciseId) || { volume: 0, best1RM: 0 };
+        const curr = prevExStats.get(ps.exerciseId) || {
+          volume: 0,
+          best1RM: 0,
+          topWeight: 0,
+          topReps: 0,
+        };
         curr.volume += calculateSetVolume(ps.weight, ps.reps);
         if (ps.estimatedOneRepMax > curr.best1RM) {
           curr.best1RM = ps.estimatedOneRepMax;
+        }
+        if (
+          ps.weight > curr.topWeight ||
+          (ps.weight === curr.topWeight && ps.reps > curr.topReps)
+        ) {
+          curr.topWeight = ps.weight;
+          curr.topReps = ps.reps;
         }
         prevExStats.set(ps.exerciseId, curr);
       }
@@ -1360,6 +1439,8 @@ export const ActiveWorkoutScreen: React.FC = () => {
         volumeDeltaPct,
         prevBest1RM,
         e1rmDeltaPct,
+        prevTopWeight: prevStats ? prevStats.topWeight : null,
+        prevTopReps: prevStats ? prevStats.topReps : null,
         isBaseline,
         hasPR: exHasPR,
       });
@@ -1427,6 +1508,9 @@ export const ActiveWorkoutScreen: React.FC = () => {
       durationMinutes,
       totalVolume: Math.round(totalVolume),
       totalSets: loggedSets.length,
+      prevSessionSets: prevRoutineLog
+        ? prevRoutineLog.totalSets || (prevRoutineLog.sets || []).filter((s) => s.isCompleted).length
+        : null,
       prevSessionVolume,
       sessionVolumeDeltaKg,
       sessionVolumeDeltaPct,
@@ -1482,18 +1566,18 @@ export const ActiveWorkoutScreen: React.FC = () => {
     [allFilteredAddExercises, pickerLimit]
   );
 
-  const liveSessionVolume = useMemo(() => {
-    let total = 0;
+  const liveSetProgress = useMemo(() => {
+    let completedSets = 0;
+    let totalSets = 0;
     for (const ex of activeExercises) {
+      totalSets += ex.sets.length;
       for (const s of ex.sets) {
-        const reps = parseInt(s.reps, 10) || 0;
-        const weight = parseFloat(s.weight) || 0;
-        if (reps > 0 && weight > 0) {
-          total += calculateSetVolume(weight, reps);
+        if ((parseInt(s.reps, 10) || 0) > 0) {
+          completedSets += 1;
         }
       }
     }
-    return total;
+    return { completedSets, totalSets };
   }, [activeExercises]);
 
   const modalExerciseIndex = activeRest ? activeRest.exIndex : 0;
@@ -1523,8 +1607,25 @@ export const ActiveWorkoutScreen: React.FC = () => {
             </View>
             <View style={styles.topMetaRow}>
               <ElapsedClockText startedAtMs={startedAtMs} style={styles.elapsedTimerText} />
-              <View style={styles.liveVolPill}>
-                <Text style={styles.liveVolText}>VOL {formatVolume(liveSessionVolume)}</Text>
+              <View
+                style={[
+                  styles.liveVolPill,
+                  liveSetProgress.totalSets > 0 &&
+                    liveSetProgress.completedSets >= liveSetProgress.totalSets &&
+                    styles.liveSetsPillComplete,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.liveVolText,
+                    liveSetProgress.totalSets > 0 &&
+                      liveSetProgress.completedSets >= liveSetProgress.totalSets && {
+                        color: Colors.success,
+                      },
+                  ]}
+                >
+                  {liveSetProgress.completedSets}/{liveSetProgress.totalSets} SETS
+                </Text>
               </View>
             </View>
           </View>
@@ -1566,6 +1667,15 @@ export const ActiveWorkoutScreen: React.FC = () => {
         </View>
       ) : null}
 
+      {statusToast ? (
+        <View style={styles.statusToastBanner}>
+          <Check size={14} color={Colors.success} />
+          <Text style={styles.statusToastText} numberOfLines={1}>
+            {statusToast}
+          </Text>
+        </View>
+      ) : null}
+
       <ScrollView
         style={styles.scrollList}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -1592,6 +1702,7 @@ export const ActiveWorkoutScreen: React.FC = () => {
             onPastePrevious={handlePastePrevious}
             onOpenNotes={handleOpenNotesModal}
             onOpenSwap={handleOpenSwapModal}
+            onPeekExercise={handlePeekExercise}
             onUpdateSetField={handleUpdateSetField}
             onAddSet={handleAddSet}
             onRemoveSet={handleRemoveSet}
@@ -1638,22 +1749,30 @@ export const ActiveWorkoutScreen: React.FC = () => {
           visible
           onClose={() => setSwapModalVisible(false)}
           currentExercise={swapTargetIndex !== null ? activeExercises[swapTargetIndex]?.exercise : undefined}
+          allowPermanentUpdate={Boolean(
+            activeRoutineId &&
+              swapTargetIndex !== null &&
+              activeExercises[swapTargetIndex]?.routineExerciseId
+          )}
           onSelectSwap={handleSwapExercise}
         />
       ) : null}
 
-      {/* Exercise Notes Modal */}
+      {/* Exercise Notes & Sticky Setup Note Modal */}
       <Modal
         visible={notesModalData !== null}
         transparent
         animationType="fade"
         onRequestClose={() => setNotesModalData(null)}
       >
-        <View style={styles.centerOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.centerOverlay}
+        >
           <View style={styles.notesCard}>
             <View style={styles.modalHeader}>
               <View style={styles.titleRow}>
-                <FileText size={18} color={Colors.sky} />
+                <FileText size={18} color={Colors.primary} />
                 <Text style={styles.modalTitle} numberOfLines={1}>
                   {notesModalData?.title}
                 </Text>
@@ -1662,12 +1781,48 @@ export const ActiveWorkoutScreen: React.FC = () => {
                 <X size={20} color={Colors.textSecondary} />
               </TouchableOpacity>
             </View>
-            <ScrollView style={{ maxHeight: 300 }}>
-              <Text style={styles.notesBody}>{notesModalData?.notes}</Text>
-            </ScrollView>
-            <Button title="Close" variant="primary" size="sm" onPress={() => setNotesModalData(null)} />
+
+            <Text style={styles.notesSectionLabel}>MY MACHINE / SETUP NOTE</Text>
+            <TextInput
+              style={styles.setupNoteInput}
+              placeholder="e.g. Seat notch 3 · Pin 4 · Narrow grip"
+              placeholderTextColor={Colors.textMuted}
+              multiline
+              value={personalNoteDraft}
+              onChangeText={setPersonalNoteDraft}
+            />
+            <View style={styles.setupNoteActions}>
+              {personalNoteDraft.trim().length > 0 ? (
+                <TouchableOpacity
+                  style={styles.clearSetupBtn}
+                  onPress={() => handleSaveSetupNote('')}
+                  disabled={savingSetupNote}
+                >
+                  <Text style={styles.clearSetupBtnText}>Clear</Text>
+                </TouchableOpacity>
+              ) : null}
+              <Button
+                title={savingSetupNote ? 'Saving...' : 'Save Setup Note'}
+                variant="primary"
+                size="sm"
+                loading={savingSetupNote}
+                onPress={() => handleSaveSetupNote()}
+                style={{ flex: 1 }}
+              />
+            </View>
+
+            {notesModalData?.coachingNotes ? (
+              <>
+                <Text style={styles.notesSectionLabel}>PROGRAM &amp; FORM CUES</Text>
+                <ScrollView style={{ maxHeight: 200 }}>
+                  <Text style={styles.notesBody}>{notesModalData.coachingNotes}</Text>
+                </ScrollView>
+              </>
+            ) : null}
+
+            <Button title="Close" variant="secondary" size="sm" onPress={() => setNotesModalData(null)} />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Add Exercise Modal */}
@@ -1833,6 +1988,15 @@ export const ActiveWorkoutScreen: React.FC = () => {
         </View>
       </Modal>
 
+      {/* Exercise History Mid-Workout Peek Modal */}
+      {peekExercise ? (
+        <ExerciseHistoryPeekModal
+          visible
+          exercise={peekExercise}
+          onClose={() => setPeekExercise(null)}
+        />
+      ) : null}
+
       {/* Floating 5-Second Undo Toast */}
       {pendingUndo ? (
         <View
@@ -1944,6 +2108,10 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     paddingVertical: 2,
     paddingHorizontal: 6,
   },
+  liveSetsPillComplete: {
+    backgroundColor: Colors.successGlow,
+    borderColor: Colors.success,
+  },
   liveVolText: {
     fontFamily: FontFamily.monoBold,
     fontSize: 10,
@@ -2037,34 +2205,6 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     textTransform: 'uppercase',
     color: Colors.textSecondary,
     marginTop: 3,
-  },
-  exVolumeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 4,
-  },
-  exVolumeText: {
-    fontFamily: FontFamily.monoBold,
-    fontSize: 11,
-    color: Colors.telemetry,
-    fontVariant: ['tabular-nums'],
-  },
-  exVolumeDelta: {
-    fontFamily: FontFamily.monoBold,
-    fontSize: 11,
-    fontVariant: ['tabular-nums'],
-  },
-  exVolumeDeltaPos: {
-    color: Colors.success,
-  },
-  exVolumeDeltaNeg: {
-    color: Colors.danger,
-  },
-  exVolumePrev: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textMuted,
   },
   exHeaderRightCol: {
     alignItems: 'flex-end',
@@ -2272,6 +2412,80 @@ const createStyles = (Colors: ThemeColors, isLight: boolean) =>
     lineHeight: 22,
     maxWidth: 520,
     color: Colors.textSecondary,
+  },
+  statusToastBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    backgroundColor: Colors.successGlow,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.success,
+  },
+  statusToastText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '800',
+    color: Colors.success,
+  },
+  notesSectionLabel: {
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
+    color: Colors.textSecondary,
+    letterSpacing: 0.9,
+    marginTop: 2,
+  },
+  setupNoteInput: {
+    minHeight: 72,
+    backgroundColor: Colors.inputBg,
+    borderWidth: 1,
+    borderColor: Colors.inputBorder,
+    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: Colors.text,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlignVertical: 'top',
+  },
+  setupNoteActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  clearSetupBtn: {
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    borderRadius: 4,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+  },
+  clearSetupBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.danger,
+  },
+  setupNoteChip: {
+    marginTop: 5,
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.primarySoft,
+    borderWidth: 1,
+    borderColor: Colors.primaryBorder,
+  },
+  setupNoteChipText: {
+    fontFamily: FontFamily.monoMedium,
+    fontSize: 11,
+    color: Colors.primary,
+  },
+  iconActionBtnSetup: {
+    borderColor: Colors.primaryBorder,
+    backgroundColor: Colors.primarySoft,
   },
   modalOverlay: {
     flex: 1,

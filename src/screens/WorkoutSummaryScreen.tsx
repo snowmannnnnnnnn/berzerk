@@ -15,7 +15,6 @@ import { BerzerkMark } from '../components/BerzerkMark';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
 import { ExercisePRHit } from '../database/repositories/prRepository';
 import { RoutineRepository } from '../database/repositories/routineRepository';
-import { formatVolume } from '../utils/prCalculator';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
 
 export interface WorkoutSummaryExercise {
@@ -30,6 +29,8 @@ export interface WorkoutSummaryExercise {
   volumeDeltaPct: number | null;
   prevBest1RM: number | null;
   e1rmDeltaPct: number | null;
+  prevTopWeight?: number | null;
+  prevTopReps?: number | null;
   isBaseline: boolean;
   hasPR: boolean;
 }
@@ -39,6 +40,7 @@ export interface WorkoutSummaryData {
   durationMinutes: number;
   totalVolume: number;
   totalSets: number;
+  prevSessionSets?: number | null;
   prevSessionVolume: number | null;
   sessionVolumeDeltaKg: number | null;
   sessionVolumeDeltaPct: number | null;
@@ -93,22 +95,22 @@ export const WorkoutSummaryScreen: React.FC = () => {
 
   const grp = getGroupStyle(getGroupName(summary.workoutName));
   const prCount = summary.prsHit.length;
+  const improvedCount = summary.exercises.filter(
+    (e) => e.e1rmDeltaPct !== null && e.e1rmDeltaPct > 0
+  ).length;
 
   const renderSessionHeadline = (): string => {
-    if (
-      summary.prevSessionVolume !== null &&
-      summary.prevSessionVolume > 0 &&
-      summary.sessionVolumeDeltaKg !== null &&
-      summary.sessionVolumeDeltaPct !== null
-    ) {
-      const sign = summary.sessionVolumeDeltaKg >= 0 ? '+' : '';
-      const dir = summary.sessionVolumeDeltaKg >= 0 ? 'up' : 'down';
-      return `Total volume ${dir} ${sign}${summary.sessionVolumeDeltaPct}% (${sign}${Math.round(
-        summary.sessionVolumeDeltaKg
-      ).toLocaleString('en-US')} kg) vs last ${summary.workoutName}`;
+    if (prCount > 0) {
+      return `Hit ${prCount} new PR${prCount > 1 ? 's' : ''} across ${summary.totalSets} working sets`;
     }
     if (summary.baselineCount > 0) {
-      return `First ${summary.workoutName} logged — PRs & % gains start next session`;
+      return `First ${summary.workoutName} logged — ${summary.totalSets} working sets recorded as baseline`;
+    }
+    if (improvedCount > 0) {
+      return `${improvedCount} lift${improvedCount > 1 ? 's' : ''} beat previous e1RM · ${summary.totalSets} working sets`;
+    }
+    if (summary.prevSessionSets != null) {
+      return `Logged ${summary.totalSets} working sets across ${summary.exercises.length} exercises (prev ${summary.prevSessionSets} sets)`;
     }
     return `Logged ${summary.totalSets} working sets across ${summary.exercises.length} exercises`;
   };
@@ -172,9 +174,7 @@ export const WorkoutSummaryScreen: React.FC = () => {
           <Text
             style={[
               styles.heroHeadline,
-              summary.sessionVolumeDeltaKg !== null && summary.sessionVolumeDeltaKg < 0
-                ? { color: Colors.sky }
-                : { color: Colors.primary },
+              { color: prCount > 0 ? Colors.gold : Colors.primary },
             ]}
           >
             {renderSessionHeadline()}
@@ -187,13 +187,22 @@ export const WorkoutSummaryScreen: React.FC = () => {
             </View>
             <View style={[styles.heroStatTile, { borderRadius: tileRadius }]}>
               <Text style={[styles.heroStatVal, { color: Colors.primary }]}>
-                {Math.round(summary.totalVolume).toLocaleString('en-US')}
+                {summary.totalSets}
               </Text>
-              <Text style={styles.heroStatLbl}>TOTAL KG</Text>
+              <Text style={styles.heroStatLbl}>WORKING SETS</Text>
             </View>
-            <View style={styles.heroStatTile}>
-              <Text style={styles.heroStatVal}>{summary.totalSets}</Text>
-              <Text style={styles.heroStatLbl}>SETS</Text>
+            <View style={[styles.heroStatTile, { borderRadius: tileRadius }]}>
+              <Text
+                style={[
+                  styles.heroStatVal,
+                  prCount > 0 ? { color: Colors.gold } : undefined,
+                ]}
+              >
+                {prCount > 0 ? prCount : summary.exercises.length}
+              </Text>
+              <Text style={styles.heroStatLbl}>
+                {prCount > 0 ? (prCount === 1 ? 'PR HIT' : 'PRS HIT') : 'EXERCISES'}
+              </Text>
             </View>
           </View>
         </View>
@@ -266,17 +275,17 @@ export const WorkoutSummaryScreen: React.FC = () => {
               let badgeBg = 'rgba(255, 255, 255, 0.08)';
               let badgeColor = Colors.textSecondary;
 
-              if (ex.isBaseline && ex.volumeDeltaPct === null) {
+              if (ex.isBaseline && ex.e1rmDeltaPct === null) {
                 badgeText = 'BASELINE';
                 badgeBg = 'rgba(158, 216, 245, 0.16)';
                 badgeColor = Colors.sky;
-              } else if (ex.volumeDeltaPct !== null) {
-                if (ex.volumeDeltaPct > 0) {
-                  badgeText = `↑ +${ex.volumeDeltaPct}%`;
+              } else if (ex.e1rmDeltaPct !== null) {
+                if (ex.e1rmDeltaPct > 0) {
+                  badgeText = `↑ +${ex.e1rmDeltaPct}%`;
                   badgeBg = 'rgba(48, 209, 88, 0.16)';
                   badgeColor = Colors.success;
-                } else if (ex.volumeDeltaPct < 0) {
-                  badgeText = `↓ ${ex.volumeDeltaPct}%`;
+                } else if (ex.e1rmDeltaPct < 0) {
+                  badgeText = `↓ ${ex.e1rmDeltaPct}%`;
                   badgeBg = 'rgba(255, 159, 10, 0.16)';
                   badgeColor = Colors.warning;
                 } else {
@@ -287,6 +296,13 @@ export const WorkoutSummaryScreen: React.FC = () => {
                 badgeBg = 'rgba(158, 216, 245, 0.16)';
                 badgeColor = Colors.sky;
               }
+
+              const prevLabel =
+                ex.prevTopWeight && ex.prevTopWeight > 0 && ex.prevTopReps
+                  ? ` · Prev: ${ex.prevTopWeight} kg × ${ex.prevTopReps}`
+                  : ex.prevBest1RM
+                  ? ` · Prev e1RM: ${ex.prevBest1RM} kg`
+                  : '';
 
               return (
                 <View key={`${ex.exerciseId}_${idx}`} style={styles.exCard}>
@@ -300,16 +316,15 @@ export const WorkoutSummaryScreen: React.FC = () => {
 
                     <Text style={styles.exTopSet}>
                       {ex.topWeight > 0
-                        ? `Top: ${ex.topWeight} kg × ${ex.topReps}`
-                        : `${ex.setsCount} working set${ex.setsCount > 1 ? 's' : ''} (${ex.topReps} reps)`}
-                      {ex.e1rmDeltaPct !== null
-                        ? ` · e1RM ${ex.e1rmDeltaPct >= 0 ? `+${ex.e1rmDeltaPct}%` : `${ex.e1rmDeltaPct}%`}`
-                        : ''}
+                        ? `Top: ${ex.topWeight} kg × ${ex.topReps}${
+                            ex.best1RM > 0 ? ` · e1RM ${Math.round(ex.best1RM * 10) / 10} kg` : ''
+                          }`
+                        : `${ex.setsCount} working set${ex.setsCount === 1 ? '' : 's'} (top ${ex.topReps} reps)`}
                     </Text>
 
                     <Text style={styles.exVolText}>
-                      Vol: {formatVolume(ex.volume)}
-                      {ex.prevVolume !== null ? ` (prev ${formatVolume(ex.prevVolume)})` : ''}
+                      {ex.setsCount} working set{ex.setsCount === 1 ? '' : 's'}
+                      {prevLabel}
                     </Text>
                   </View>
 

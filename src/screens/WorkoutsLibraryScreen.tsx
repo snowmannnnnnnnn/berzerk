@@ -116,11 +116,11 @@ export const WorkoutsLibraryScreen: React.FC = () => {
           style={styles.listWrapper}
           contentContainerStyle={[styles.listContent, { paddingBottom: 100 + insets.bottom }]}
         >
-          {/* Compact Active Plan Strip (full Import/Export lives in Progress -> Settings) */}
+          {/* Compact Active Plan Strip (tapping opens visual Plan & Cycle Editor) */}
           {activePlan ? (
             <TouchableOpacity
               style={styles.planStrip}
-              onPress={() => navigation.navigate('Settings')}
+              onPress={() => navigation.navigate('PlanEditor')}
               activeOpacity={0.8}
             >
               <View style={styles.planStripIcon}>
@@ -134,9 +134,30 @@ export const WorkoutsLibraryScreen: React.FC = () => {
                   {renderPlanWindow(activePlan)} · {cycle.length} cycle slots
                 </Text>
               </View>
+              <Text style={styles.planStripEditTag}>EDIT</Text>
               <ChevronRight size={16} color={Colors.textMuted} />
             </TouchableOpacity>
-          ) : routines.length === 0 ? (
+          ) : routines.length > 0 ? (
+            <TouchableOpacity
+              style={styles.planStrip}
+              onPress={() => navigation.navigate('PlanEditor')}
+              activeOpacity={0.8}
+            >
+              <View style={styles.planStripIcon}>
+                <FileCode2 size={15} color={Colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.planStripName} numberOfLines={1}>
+                  Organize Cycle / Schedule
+                </Text>
+                <Text style={styles.planStripMeta} numberOfLines={1}>
+                  Pin weekdays or arrange your {routines.length} routine rotation
+                </Text>
+              </View>
+              <Text style={styles.planStripEditTag}>EDIT</Text>
+              <ChevronRight size={16} color={Colors.textMuted} />
+            </TouchableOpacity>
+          ) : (
             <Card style={styles.planCard}>
               <View style={styles.planHeaderRow}>
                 <View style={styles.planIconBox}>
@@ -159,7 +180,7 @@ export const WorkoutsLibraryScreen: React.FC = () => {
                 onPress={() => navigation.navigate('PlanImport')}
               />
             </Card>
-          ) : null}
+          )}
 
           <TouchableOpacity
             style={styles.createCard}
@@ -177,12 +198,21 @@ export const WorkoutsLibraryScreen: React.FC = () => {
 
           {routines.map((routine) => {
             const group = getGroupName(routine.name);
-            const grpStyle = getGroupStyle(group);
+            const grpStyle = getGroupStyle(group, Colors, undefined, routine.iconKey);
+            const GroupIcon = grpStyle.icon;
+            const accentColor = routine.colorHex || grpStyle.color;
             return (
               <Card key={routine.id} style={styles.routineCard}>
                 <View style={styles.routineHeader}>
                   <View style={styles.routineTitleRow}>
-                    <View style={[styles.colorIndicator, { backgroundColor: grpStyle.color }]} />
+                    <View
+                      style={[
+                        styles.routineIconWrap,
+                        { borderColor: accentColor },
+                      ]}
+                    >
+                      <GroupIcon size={17} color={accentColor} strokeWidth={2} />
+                    </View>
                     <Text style={styles.routineName}>{routine.name}</Text>
                   </View>
                   <Badge label={group} variant="secondary" size="sm" />
@@ -355,6 +385,12 @@ const createStyles = (Colors: ThemeColors) =>
     color: Colors.textSecondary,
     marginTop: 1,
   },
+  planStripEditTag: {
+    fontFamily: FontFamily.monoBold,
+    fontSize: 10,
+    color: Colors.primary,
+    letterSpacing: 0.7,
+  },
   planHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -438,10 +474,14 @@ const createStyles = (Colors: ThemeColors) =>
     gap: 8,
     flex: 1,
   },
-  colorIndicator: {
-    width: 10,
-    height: 10,
+  routineIconWrap: {
+    width: 30,
+    height: 30,
     borderRadius: 5,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   routineName: {
     fontSize: 16,

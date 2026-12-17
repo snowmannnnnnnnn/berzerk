@@ -19,6 +19,7 @@ import {
   ChevronUp,
   Database,
   Download,
+  Edit3,
   FileCode2,
   FileJson,
   History,
@@ -564,15 +565,24 @@ export const SettingsScreen: React.FC = () => {
 
           <View style={styles.btnRow}>
             <Button
-              title={activePlan ? 'Switch Plan' : 'Import Plan'}
+              title="Edit Plan"
               variant="primary"
               size="sm"
-              icon={<Upload size={14} color={Colors.buttonText} />}
+              icon={<Edit3 size={14} color={Colors.buttonText} />}
+              onPress={() => navigation.navigate('PlanEditor')}
+              disabled={busy}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title={activePlan ? 'Import' : 'Import Plan'}
+              variant="secondary"
+              size="sm"
+              icon={<Upload size={14} color={Colors.text} />}
               onPress={() => navigation.navigate('PlanImport')}
               style={{ flex: 1 }}
             />
             <Button
-              title="Export Plan"
+              title="Export"
               variant="secondary"
               size="sm"
               icon={<Download size={14} color={Colors.text} />}

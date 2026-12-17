@@ -26,7 +26,6 @@ import {
   ChevronRight,
   ChevronLeft,
   Clock,
-  Zap,
   Dumbbell,
   Award,
   RotateCcw,
@@ -64,7 +63,6 @@ import {
   WeekDayItem,
 } from '../utils/dateUtils';
 import { estimateRoutineMinutes, formatElapsedTime } from '../utils/restRules';
-import { formatVolume } from '../utils/prCalculator';
 import { getGroupName, getGroupStyle } from '../utils/workoutGroups';
 import {
   DateOverrides,
@@ -399,10 +397,16 @@ export const HomeScreen: React.FC = () => {
         })
       : null;
 
-  let selectedWeekVolume = 0;
+  let selectedWeekSessions = 0;
+  let selectedWeekSets = 0;
   for (const dayLogs of weekLogsByDate.values()) {
     for (const log of dayLogs) {
-      selectedWeekVolume += log.totalVolume || 0;
+      selectedWeekSessions += 1;
+      const setsCount =
+        log.totalSets > 0
+          ? log.totalSets
+          : (log.sets || []).filter((s) => s.isCompleted).length;
+      selectedWeekSets += setsCount;
     }
   }
 
@@ -634,9 +638,11 @@ export const HomeScreen: React.FC = () => {
 
         <View style={styles.weekVolumeBar}>
           <Text style={styles.weekVolumeLabel}>
-            {weekOffset === 0 ? 'THIS WEEK VOLUME' : 'SELECTED WEEK VOLUME'}
+            {weekOffset === 0 ? 'THIS WEEK' : 'SELECTED WEEK'}
           </Text>
-          <Text style={styles.weekVolumeValue}>{formatVolume(selectedWeekVolume)}</Text>
+          <Text style={styles.weekVolumeValue}>
+            {selectedWeekSessions} session{selectedWeekSessions === 1 ? '' : 's'} · {selectedWeekSets} set{selectedWeekSets === 1 ? '' : 's'}
+          </Text>
         </View>
 
         {/* Selected Day Section */}
@@ -664,6 +670,10 @@ export const HomeScreen: React.FC = () => {
             <View style={{ gap: 12 }}>
               {todayLogs.map((log) => {
                 const grp = getGroupStyle(getGroupName(log.name), Colors);
+                const setsCount =
+                  log.totalSets > 0
+                    ? log.totalSets
+                    : (log.sets || []).filter((s) => s.isCompleted).length;
                 return (
                   <View key={log.id} style={styles.completedTodayCard}>
                     <View style={styles.heroTopRow}>
@@ -672,7 +682,8 @@ export const HomeScreen: React.FC = () => {
                         <Text style={styles.doneTodayText}>DONE TODAY</Text>
                       </View>
                       <Text style={styles.completedTodayMeta}>
-                        {log.durationMinutes} min · {formatVolume(log.totalVolume)}
+                        {log.durationMinutes} min · {setsCount} set{setsCount === 1 ? '' : 's'}
+                        {log.prCount > 0 ? ` · ${log.prCount} PR` : ''}
                       </Text>
                     </View>
 
@@ -775,7 +786,12 @@ export const HomeScreen: React.FC = () => {
           ) : (
             (() => {
               const routine = nextUp.routine;
-              const grp = getGroupStyle(getGroupName(routine.name), Colors);
+              const grp = getGroupStyle(
+                getGroupName(routine.name),
+                Colors,
+                undefined,
+                routine.iconKey
+              );
               const GroupIcon = grp.icon;
               const estMins = estimateRoutineMinutes(routine);
               return (
@@ -842,10 +858,6 @@ export const HomeScreen: React.FC = () => {
                       <View style={styles.pastStatPill}>
                         <Clock size={12} color={Colors.primary} />
                         <Text style={styles.pastStatText}>{log.durationMinutes} min</Text>
-                      </View>
-                      <View style={styles.pastStatPill}>
-                        <Zap size={12} color={Colors.primary} />
-                        <Text style={styles.pastStatText}>{Math.round(log.totalVolume)} kg</Text>
                       </View>
                       <View style={styles.pastStatPill}>
                         <Dumbbell size={12} color={Colors.primary} />
@@ -1020,7 +1032,12 @@ export const HomeScreen: React.FC = () => {
 
             <View style={styles.planCardsList}>
               {filteredRoutines.map((routine) => {
-                const grp = getGroupStyle(getGroupName(routine.name), Colors);
+                const grp = getGroupStyle(
+                  getGroupName(routine.name),
+                  Colors,
+                  undefined,
+                  routine.iconKey
+                );
                 const GroupIcon = grp.icon;
                 const estMins = estimateRoutineMinutes(routine);
                 const effectiveNextUpId =

@@ -71,6 +71,7 @@ export const RoutineRepository = {
     return routines.map((r) => ({
       ...r,
       isArchived: Boolean(r.isArchived),
+      iconKey: r.iconKey || undefined,
       exercises: exercisesByRoutineId.get(r.id) || [],
     }));
   },
@@ -120,6 +121,8 @@ export const RoutineRepository = {
       };
     });
 
+    const resolvedIconKey = 'iconKey' in routine ? routine.iconKey : existing?.iconKey;
+
     const populatedRoutine: Routine = {
       id,
       planId: routine.planId ?? existing?.planId,
@@ -127,6 +130,7 @@ export const RoutineRepository = {
       name: routine.name,
       description: routine.description,
       colorHex: routine.colorHex || existing?.colorHex || Colors.primary,
+      iconKey: resolvedIconKey,
       targetSplit: routine.targetSplit || existing?.targetSplit || 'Full Body',
       createdAt: existing?.createdAt || now,
       updatedAt: now,
@@ -149,8 +153,8 @@ export const RoutineRepository = {
     if (db) {
       db.withTransactionSync(() => {
         db.runSync(
-          `INSERT OR REPLACE INTO routines (id, planId, isArchived, name, description, colorHex, targetSplit, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+          `INSERT OR REPLACE INTO routines (id, planId, isArchived, name, description, colorHex, iconKey, targetSplit, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
           [
             populatedRoutine.id,
             populatedRoutine.planId || null,
@@ -158,6 +162,7 @@ export const RoutineRepository = {
             populatedRoutine.name,
             populatedRoutine.description || null,
             populatedRoutine.colorHex || Colors.primary,
+            populatedRoutine.iconKey || null,
             populatedRoutine.targetSplit || 'Full Body',
             populatedRoutine.createdAt,
             populatedRoutine.updatedAt,
@@ -245,6 +250,7 @@ export const RoutineRepository = {
       name: existing.name,
       description: existing.description,
       colorHex: existing.colorHex,
+      iconKey: existing.iconKey,
       targetSplit: existing.targetSplit,
       exercises: sessionExercises.map((ex, idx) => {
         const working = ex.sets.filter((s) => s.setType !== 'W');
@@ -283,5 +289,77 @@ export const RoutineRepository = {
     if (db) {
       db.runSync(`DELETE FROM routines WHERE id = ?;`, [id]);
     }
+  },
+
+  swapRoutineExercise: async (
+    routineExerciseId: string,
+    newExerciseId: string,
+    restSeconds?: number
+  ): Promise<void> => {
+    const now = new Date().toISOString();
+    const cleanRest =
+      typeof restSeconds === 'number' && restSeconds > 0 ? Math.max(10, Math.round(restSeconds)) : null;
+
+    if (Platform.OS === 'web') {
+      const json = await AsyncStorage.getItem(WEB_STORAGE_KEYS.ROUTINES);
+      const routines: Routine[] = json ? JSON.parse(json) : [];
+      let changed = false;
+      for (const r of routines) {
+        for (const re of r.exercises || []) {
+          if (re.id === routineExerciseId) {
+            re.exerciseId = newExerciseId;
+            if (cleanRest !== null) re.restSeconds = cleanRest;
+            r.updatedAt = now;
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        await AsyncStorage.setItem(WEB_STORAGE_KEYS.ROUTINES, JSON.stringify(routines));
+      }
+      return;
+    }
+
+    const db = getDB();
+    if (db) {
+      db.withTransactionSync(() => {
+        const parent = db.getFirstSync<{ routineId: string }>(
+          `SELECT routineId FROM routine_exercises WHERE id = ?;`,
+          [routineExerciseId]
+        );
+        db.runSync(
+          `UPDATE routine_exercises SET exerciseId = ?, restSeconds = COALESCE(?, restSeconds) WHERE id = ?;`,
+          [newExerciseId, cleanRest, routineExerciseId]
+        );
+        if (parent?.routineId) {
+          db.runSync(`UPDATE routines SET updatedAt = ? WHERE id = ?;`, [now, parent.routineId]);
+        }
+      });
+    }
+  },
+
+  setPlanRoutinesActive: async (targetPlanId: string): Promise<Routine[]> => {
+    if (Platform.OS === 'web') {
+      const json = await AsyncStorage.getItem(WEB_STORAGE_KEYS.ROUTINES);
+      const routines: Routine[] = json ? JSON.parse(json) : [];
+      const updated = routines.map((r) => {
+        if (r.planId === targetPlanId) return { ...r, isArchived: false };
+        if (r.planId && r.planId !== targetPlanId) return { ...r, isArchived: true };
+        return r;
+      });
+      await AsyncStorage.setItem(WEB_STORAGE_KEYS.ROUTINES, JSON.stringify(updated));
+      return RoutineRepository.getAll(false);
+    }
+
+    const db = getDB();
+    if (db) {
+      db.withTransactionSync(() => {
+        db.runSync(`UPDATE routines SET isArchived = 0 WHERE planId = ?;`, [targetPlanId]);
+        db.runSync(`UPDATE routines SET isArchived = 1 WHERE planId IS NOT NULL AND planId != ?;`, [
+          targetPlanId,
+        ]);
+      });
+    }
+    return RoutineRepository.getAll(false);
   },
 };

@@ -25,6 +25,33 @@ export interface VolumeStats {
   volumeByGroup: VolumeGroupItem[];
 }
 
+export interface ExerciseSessionSetItem {
+  setNumber: number;
+  weight: number;
+  reps: number;
+  estimatedOneRepMax: number;
+  isPr: boolean;
+}
+
+export interface ExerciseSessionHistoryItem {
+  workoutLogId: string;
+  workoutName: string;
+  date: string;
+  startTime: string;
+  sets: ExerciseSessionSetItem[];
+  bestWeight: number;
+  best1RM: number;
+  hasPr: boolean;
+}
+
+export function formatSessionSetsLine(
+  sets: { weight: number; reps: number }[]
+): string {
+  return sets
+    .map((s) => (s.weight > 0 ? `${Number(s.weight)}×${s.reps}` : `BW×${s.reps}`))
+    .join(', ');
+}
+
 const normalizeSetRow = (s: SetLog): SetLog => ({
   ...s,
   isCompleted: Boolean(s.isCompleted),
@@ -422,6 +449,128 @@ export const WorkoutLogRepository = {
     }
 
     return Array.from(historyMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+  },
+
+  getExerciseSessionHistory: async (
+    exerciseId: string,
+    limit = 25
+  ): Promise<ExerciseSessionHistoryItem[]> => {
+    if (Platform.OS === 'web') {
+      const all = await WorkoutLogRepository.getAll();
+      const sortedLogs = [...all].sort((a, b) => b.startTime.localeCompare(a.startTime));
+      const sessions: ExerciseSessionHistoryItem[] = [];
+
+      for (const log of sortedLogs) {
+        const matchingSets = (log.sets || [])
+          .filter((s) => s.exerciseId === exerciseId && s.isCompleted)
+          .sort((a, b) => a.setNumber - b.setNumber);
+        if (matchingSets.length === 0) continue;
+
+        let bestWeight = 0;
+        let max1RM = 0;
+        let hasPr = false;
+        const formattedSets: ExerciseSessionSetItem[] = matchingSets.map((s) => {
+          if (s.weight > bestWeight) bestWeight = s.weight;
+          if (s.estimatedOneRepMax > max1RM) max1RM = s.estimatedOneRepMax;
+          if (s.isPr) hasPr = true;
+          return {
+            setNumber: s.setNumber,
+            weight: s.weight,
+            reps: s.reps,
+            estimatedOneRepMax: s.estimatedOneRepMax,
+            isPr: Boolean(s.isPr),
+          };
+        });
+
+        sessions.push({
+          workoutLogId: log.id,
+          workoutName: log.name,
+          date: toLocalDateString(new Date(log.startTime)),
+          startTime: log.startTime,
+          sets: formattedSets,
+          bestWeight,
+          best1RM: Math.round(max1RM * 10) / 10,
+          hasPr,
+        });
+
+        if (sessions.length >= limit) break;
+      }
+
+      return sessions;
+    }
+
+    const db = getDB();
+    if (!db) return [];
+
+    interface JoinedSessionRow {
+      workoutLogId: string;
+      workoutName: string;
+      startTime: string;
+      setNumber: number;
+      weight: number;
+      reps: number;
+      estimatedOneRepMax: number;
+      isPr: number | boolean;
+    }
+
+    const rows = db.getAllSync<JoinedSessionRow>(
+      `SELECT
+         s.workoutLogId,
+         w.name AS workoutName,
+         w.startTime,
+         s.setNumber,
+         s.weight,
+         s.reps,
+         s.estimatedOneRepMax,
+         s.isPr
+       FROM set_logs s
+       JOIN workout_logs w ON s.workoutLogId = w.id
+       WHERE s.exerciseId = ? AND s.isCompleted = 1
+       ORDER BY w.startTime DESC, s.setNumber ASC;`,
+      [exerciseId]
+    );
+
+    const sessions: ExerciseSessionHistoryItem[] = [];
+    const byLogId = new Map<string, ExerciseSessionHistoryItem>();
+    const max1RMByLogId = new Map<string, number>();
+
+    for (const row of rows) {
+      let entry = byLogId.get(row.workoutLogId);
+      if (!entry) {
+        if (sessions.length >= limit) break;
+        entry = {
+          workoutLogId: row.workoutLogId,
+          workoutName: row.workoutName,
+          date: toLocalDateString(new Date(row.startTime)),
+          startTime: row.startTime,
+          sets: [],
+          bestWeight: 0,
+          best1RM: 0,
+          hasPr: false,
+        };
+        byLogId.set(row.workoutLogId, entry);
+        max1RMByLogId.set(row.workoutLogId, 0);
+        sessions.push(entry);
+      }
+
+      const isPr = Boolean(row.isPr);
+      entry.sets.push({
+        setNumber: row.setNumber,
+        weight: row.weight,
+        reps: row.reps,
+        estimatedOneRepMax: row.estimatedOneRepMax,
+        isPr,
+      });
+      if (row.weight > entry.bestWeight) entry.bestWeight = row.weight;
+      const curMax1RM = max1RMByLogId.get(row.workoutLogId) || 0;
+      if (row.estimatedOneRepMax > curMax1RM) {
+        max1RMByLogId.set(row.workoutLogId, row.estimatedOneRepMax);
+        entry.best1RM = Math.round(row.estimatedOneRepMax * 10) / 10;
+      }
+      if (isPr) entry.hasPr = true;
+    }
+
+    return sessions;
   },
 
   getVolumeStats: async (): Promise<VolumeStats> => {

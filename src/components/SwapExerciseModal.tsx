@@ -15,13 +15,15 @@ interface SwapExerciseModalProps {
   visible: boolean;
   onClose: () => void;
   currentExercise?: Exercise;
-  onSelectSwap: (newExercise: Exercise) => void;
+  allowPermanentUpdate?: boolean;
+  onSelectSwap: (newExercise: Exercise, updatePlanPermanently?: boolean) => void;
 }
 
 export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   visible,
   onClose,
   currentExercise,
+  allowPermanentUpdate = false,
   onSelectSwap,
 }) => {
   const { colors: Colors } = useTheme();
@@ -32,12 +34,15 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | 'All'>('All');
   const [visibleLimit, setVisibleLimit] = useState(SWAP_PAGE_SIZE);
+  // Default always resets to "This Session Only" (false) when modal opens
+  const [updatePlanPermanently, setUpdatePlanPermanently] = useState(false);
 
   useEffect(() => {
     if (visible) {
       setVisibleLimit(SWAP_PAGE_SIZE);
       setSearchQuery('');
       setDebouncedQuery('');
+      setUpdatePlanPermanently(false);
       loadExercises();
       if (currentExercise) {
         setSelectedMuscle(currentExercise.category);
@@ -130,6 +135,36 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
             ) : null}
           </View>
 
+          {allowPermanentUpdate ? (
+            <View style={styles.scopeWrap}>
+              <View style={styles.scopeRow}>
+                <TouchableOpacity
+                  style={[styles.scopeBtn, !updatePlanPermanently && styles.scopeBtnActive]}
+                  onPress={() => setUpdatePlanPermanently(false)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.scopeText, !updatePlanPermanently && styles.scopeTextActive]}>
+                    THIS SESSION ONLY
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.scopeBtn, updatePlanPermanently && styles.scopeBtnActive]}
+                  onPress={() => setUpdatePlanPermanently(true)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.scopeText, updatePlanPermanently && styles.scopeTextActive]}>
+                    UPDATE PLAN
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.scopeHint}>
+                {updatePlanPermanently
+                  ? 'Permanently replaces this exercise in your saved routine.'
+                  : 'Swaps only for today’s session — your saved routine stays unchanged.'}
+              </Text>
+            </View>
+          ) : null}
+
           {/* Muscle Filters */}
           <View style={styles.filterScrollWrapper}>
             <FlatList
@@ -177,7 +212,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 actionLabel="Swap"
                 onExerciseReady={(ex) => {
                   setExercises((prev) => [...prev, ex]);
-                  onSelectSwap(ex);
+                  onSelectSwap(ex, allowPermanentUpdate ? updatePlanPermanently : false);
                   onClose();
                 }}
               />
@@ -186,7 +221,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
               <TouchableOpacity
                 style={styles.exerciseItem}
                 onPress={() => {
-                  onSelectSwap(item);
+                  onSelectSwap(item, allowPermanentUpdate ? updatePlanPermanently : false);
                   onClose();
                 }}
                 activeOpacity={0.7}
@@ -292,6 +327,41 @@ const createStyles = (Colors: ThemeColors) =>
     color: Colors.text,
     fontSize: 15,
     fontWeight: '600',
+  },
+  scopeWrap: {
+    marginBottom: 12,
+    gap: 5,
+  },
+  scopeRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  scopeBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 4,
+    backgroundColor: Colors.cardElevated,
+    borderWidth: 1,
+    borderColor: Colors.cardBorder,
+    alignItems: 'center',
+  },
+  scopeBtnActive: {
+    backgroundColor: Colors.primarySoft,
+    borderColor: Colors.primary,
+  },
+  scopeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: Colors.textSecondary,
+    letterSpacing: 0.6,
+  },
+  scopeTextActive: {
+    color: Colors.primary,
+  },
+  scopeHint: {
+    fontSize: 11,
+    color: Colors.textMuted,
   },
   filterScrollWrapper: {
     marginBottom: 16,

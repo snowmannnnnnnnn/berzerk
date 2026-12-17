@@ -62,6 +62,7 @@ import { RoutineEditorScreen } from './src/screens/RoutineEditorScreen';
 import { ExerciseDetailScreen } from './src/screens/ExerciseDetailScreen';
 import { CalendarDayScreen } from './src/screens/CalendarDayScreen';
 import { PlanImportScreen } from './src/screens/PlanImportScreen';
+import { PlanEditorScreen } from './src/screens/PlanEditorScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
 const Tab = createBottomTabNavigator();
@@ -335,6 +336,7 @@ function AppRoot() {
               <Stack.Screen name="ExerciseDetail" component={ExerciseDetailScreen} />
               <Stack.Screen name="CalendarDay" component={CalendarDayScreen} />
               <Stack.Screen name="PlanImport" component={PlanImportScreen} />
+              <Stack.Screen name="PlanEditor" component={PlanEditorScreen} />
               <Stack.Screen name="Settings" component={SettingsScreen} />
             </Stack.Navigator>
           </NavigationContainer>

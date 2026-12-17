@@ -8,26 +8,31 @@ Everything lives locally on the device (SQLite on iOS/Android, AsyncStorage on w
 
 **Plans & Scheduling**
 - Import and export training programs as `.plan.json` files.
-- Supports both rolling cycles (e.g. Push / Pull / Legs / Rest) and weekday-pinned schedules (`weeklySchedule` mapped to `mon`–`sun`).
+- In-app **Visual Plan & Cycle Editor** (`PlanEditorScreen`) to arrange rolling cycles, pin weekday schedules (`mon`–`sun`), edit deload windows, and create or switch active plans.
+- **Routine Editor** (`RoutineEditorScreen`) with exercise reordering, inline swapping, card accent color, custom **Workout Logo** selection, and optional auto-append to the active cycle.
 - Projects upcoming workouts onto the home week strip and monthly calendar.
 - Includes a downloadable starter `.plan.json` template and a markdown format guide inside the Import screen if you want to write or generate your own plan. See [`plan-format/PLAN_FORMAT.md`](plan-format/PLAN_FORMAT.md) and [`plan-format/berzerk-plan.schema.json`](plan-format/berzerk-plan.schema.json) for the spec.
 
 **Live Workout Logging**
-- Shows your previous session's weight and reps inline for each set.
-- Set tags for Normal, Warm-up, Drop, and Failure sets.
-- Mid-workout exercise swapping filtered by muscle group or search.
-- Per-exercise rest timer with haptics and local notifications.
-- Barbell plate calculator (kg / lb).
-- Post-workout summary screen with total volume, duration, and PR count.
+- Sets-first header progress (`completed/total SETS`) alongside a live session clock.
+- Shows your previous session's weight and reps inline for each set, with one-tap paste-previous support.
+- Tap any exercise title mid-workout to peek at its **Past Sessions, PRs & 1RM Chart** without leaving your session.
+- **Sticky per-exercise machine/setup notes** that follow each exercise across workouts, plans, and backups.
+- Mid-workout exercise swapping filtered by muscle group or search, defaulting to **This Session Only** with an option to update the plan permanently.
+- Per-exercise rest timer with haptics, local notifications, and a barbell plate calculator (kg / lb).
+- Post-workout summary screen leading with **Working Sets**, **PRs Hit**, top-set comparisons, and **e1RM % deltas**.
 
 **History, Editing & Progress**
 - Edit logged sets (weight, reps, add/remove sets) or delete past/today's workouts directly from Home or Calendar; deleting a workout automatically rebuilds PRs and rewinds the cycle pointer if needed.
-- PR tracking for estimated 1RM, heaviest weight, and set volume. The first time you log an exercise sets a baseline; PRs trigger from the second session onward.
+- Exercise Profiles include a scrollable **Past Sessions** set log below the 1RM progression chart (tappable to open `CalendarDay`).
+- PR tracking for estimated 1RM and heaviest weight. The first time you log an exercise sets a baseline; PRs trigger from the second session onward.
 - Bodyweight and measurement logging with a 7-day moving average chart, plus per-entry delete.
-- Pre-seeded exercise catalog with custom exercise creation.
+- Pre-seeded exercise catalog + online wger directory search (with 7-day offline cache & retry) and custom exercise creation with editable muscle/equipment tags.
+- Full local JSON backup/restore (`src/backup/`).
 
-**iOS UI & Widgets**
-- Dark UI built around `expo-glass-effect` / `expo-blur` surfaces and a floating pill tab bar with thumb scrubbing.
+**iOS UI, Live Activities & Widgets**
+- Dark & Light theme palettes with flat architectural matte cards, dot-grid backdrop, and a floating pill tab bar with thumb scrubbing.
+- Lock Screen & Dynamic Island Live Activity (`BerzerkRestLiveActivity`) with Whole Workout, Rest Only, and Off modes plus Always-On Display luminance dimming.
 - Home Screen and Lock Screen widgets (`BerzerkNextUpWidget`) via `expo-widgets` showing your next workout and cycle progress (available in native/EAS iOS builds; not loaded in Expo Go).
 
 ## Stack
