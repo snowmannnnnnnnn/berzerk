@@ -6,6 +6,7 @@ import { CycleRepository, SETTINGS_KEYS } from '../database/repositories/cycleRe
 import { estimateRoutineMinutes } from './restRules';
 
 const REST_NOTIF_ID_KEY = 'rest_timer_notif_id';
+const REST_NOTIF_FIXED_ID = 'berzerk-rest-over';
 const REST_NOTIF_ASKED_KEY = 'rest_timer_perm_asked_v1';
 const DAILY_NOTIF_SIG_KEY = 'notifications.lastSyncSig';
 
@@ -14,6 +15,7 @@ let restNotifSeq = 0;
 let cachedRestNotif: { id: string; endsAtMs: number; exerciseName?: string } | null | undefined =
   undefined;
 let cachedNotifPermGranted: boolean | null = null;
+let mayHaveDeliveredRestNotif = true;
 
 const getNotificationsModule = (): typeof NotificationsType | null => {
   if (Platform.OS === 'web') {
@@ -229,25 +231,53 @@ export const primeRestNotificationPermission = async (): Promise<void> => {
   }
 };
 
-export const cancelRestEndNotification = async (): Promise<void> => {
-  restNotifSeq += 1;
-  if (cachedRestNotif === null) return;
+export const dismissDeliveredRestNotifications = async (): Promise<void> => {
+  if (!mayHaveDeliveredRestNotif) return;
   const Notifications = getNotificationsModule();
   if (!Notifications) {
-    cachedRestNotif = null;
+    mayHaveDeliveredRestNotif = false;
     return;
   }
 
   try {
-    const prevId =
-      cachedRestNotif !== undefined
-        ? cachedRestNotif.id
-        : await SettingsRepository.get(REST_NOTIF_ID_KEY);
-    if (prevId) {
-      await Notifications.cancelScheduledNotificationAsync(prevId).catch(() => {});
-      await SettingsRepository.remove(REST_NOTIF_ID_KEY);
+    await Notifications.dismissNotificationAsync(REST_NOTIF_FIXED_ID).catch(() => {});
+    const presented = await Notifications.getPresentedNotificationsAsync().catch(() => []);
+    for (const item of presented) {
+      const kind = item?.request?.content?.data?.kind;
+      const ident = item?.request?.identifier;
+      if (kind === 'rest-timer' && ident) {
+        await Notifications.dismissNotificationAsync(ident).catch(() => {});
+      }
     }
+    mayHaveDeliveredRestNotif = false;
+  } catch {
+    // non-fatal
+  }
+};
+
+export const cancelRestEndNotification = async (): Promise<void> => {
+  restNotifSeq += 1;
+  const Notifications = getNotificationsModule();
+  if (!Notifications) {
     cachedRestNotif = null;
+    mayHaveDeliveredRestNotif = false;
+    return;
+  }
+
+  try {
+    await Notifications.cancelScheduledNotificationAsync(REST_NOTIF_FIXED_ID).catch(() => {});
+    if (cachedRestNotif !== null) {
+      const prevId =
+        cachedRestNotif !== undefined
+          ? cachedRestNotif.id
+          : await SettingsRepository.get(REST_NOTIF_ID_KEY);
+      if (prevId && prevId !== REST_NOTIF_FIXED_ID) {
+        await Notifications.cancelScheduledNotificationAsync(prevId).catch(() => {});
+      }
+      await SettingsRepository.remove(REST_NOTIF_ID_KEY).catch(() => {});
+      cachedRestNotif = null;
+    }
+    await dismissDeliveredRestNotifications();
   } catch {
     // non-fatal
   }
@@ -276,13 +306,16 @@ export const scheduleRestEndNotification = async (
   }
 
   try {
+    await Notifications.cancelScheduledNotificationAsync(REST_NOTIF_FIXED_ID).catch(() => {});
     const prevId =
       cachedRestNotif !== undefined
         ? cachedRestNotif?.id ?? null
         : await SettingsRepository.get(REST_NOTIF_ID_KEY);
-    if (prevId) {
+    if (prevId && prevId !== REST_NOTIF_FIXED_ID) {
       await Notifications.cancelScheduledNotificationAsync(prevId).catch(() => {});
-      await SettingsRepository.remove(REST_NOTIF_ID_KEY);
+    }
+    if (prevId) {
+      await SettingsRepository.remove(REST_NOTIF_ID_KEY).catch(() => {});
     }
     cachedRestNotif = null;
 
@@ -323,6 +356,7 @@ export const scheduleRestEndNotification = async (
       : 'Time for your next working set.';
 
     const id = await Notifications.scheduleNotificationAsync({
+      identifier: REST_NOTIF_FIXED_ID,
       content: {
         title: 'Rest Over — Time to Lift!',
         body,
@@ -340,6 +374,7 @@ export const scheduleRestEndNotification = async (
       return;
     }
 
+    mayHaveDeliveredRestNotif = true;
     cachedRestNotif = { id, endsAtMs, exerciseName };
     await SettingsRepository.set(REST_NOTIF_ID_KEY, id);
   } catch {

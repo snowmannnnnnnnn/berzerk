@@ -45,7 +45,10 @@ import { FontFamily } from './src/theme/typography';
 import { ThemeProvider, useTheme, useThemedStyles } from './src/theme/ThemeContext';
 import { initializeDatabase } from './src/database/db';
 import { loadActiveWorkoutDraft } from './src/utils/activeWorkoutDraft';
-import { syncDailyWorkoutNotification } from './src/utils/notifications';
+import {
+  dismissDeliveredRestNotifications,
+  syncDailyWorkoutNotification,
+} from './src/utils/notifications';
 import { endRestLiveActivity } from './src/widgets/liveActivityManager';
 import { syncBerzerkWidgets } from './src/widgets/syncWidgets';
 import { PillTabBar } from './src/components/PillTabBar';
@@ -182,6 +185,7 @@ function AppRoot() {
         const existingDraft = await loadActiveWorkoutDraft();
         if (!existingDraft) {
           endRestLiveActivity().catch(() => {});
+          dismissDeliveredRestNotifications().catch(() => {});
         }
         syncDailyWorkoutNotification().catch(() => {});
         widgetTimer = setTimeout(() => {

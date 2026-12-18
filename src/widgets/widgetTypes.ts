@@ -12,6 +12,7 @@ export interface BerzerkWidgetSnapshot {
   bgHex?: string;
   cardHex?: string;
   elevHex?: string;
+  borderHex?: string;
   buttonTextHex?: string;
   weekLabel: string;
   cycleCompleted: number;
@@ -28,6 +29,11 @@ export interface BerzerkWidgetSnapshot {
   weeklyVolumeLabel: string;
   weeklyVolumeDeltaLabel: string;
   weeklyVolumeDeltaPos: boolean;
+  weeklySetsCount?: number;
+  weeklySetsLabel?: string;
+  weeklySetsDeltaLabel?: string;
+  weeklySetsDeltaPos?: boolean;
+  todayPrCount?: number;
   streakLabel: string;
   latestPrTitle: string;
   latestPrValue: string;
@@ -50,6 +56,7 @@ export const FALLBACK_WIDGET_SNAPSHOT: BerzerkWidgetSnapshot = {
   bgHex: '#0A0D13',
   cardHex: '#121722',
   elevHex: '#1B2333',
+  borderHex: '#2A354D',
   buttonTextHex: '#FFFFFF',
   weekLabel: 'Wk 1',
   cycleCompleted: 0,
@@ -66,6 +73,11 @@ export const FALLBACK_WIDGET_SNAPSHOT: BerzerkWidgetSnapshot = {
   weeklyVolumeLabel: '0 kg',
   weeklyVolumeDeltaLabel: 'This week',
   weeklyVolumeDeltaPos: true,
+  weeklySetsCount: 0,
+  weeklySetsLabel: '0 SETS',
+  weeklySetsDeltaLabel: 'THIS WEEK',
+  weeklySetsDeltaPos: true,
+  todayPrCount: 0,
   streakLabel: 'Start cycle',
   latestPrTitle: 'Log a lift to track PRs',
   latestPrValue: '—',
